@@ -66,6 +66,23 @@ The sky follows the real sun over Cairo:
 
 The moon shows its real phase. A faint band of light crosses the sky.
 
+**Sky styles.** The sky, sun, moon and weather are the same in every style; a style chooses what is drawn on top. It is read from the `settings` preferences and changes live, with no restart. `ambient/SkyPrefs.kt` holds the keys and parsing, `ambient/SkyPicker.kt` the picker.
+
+| Style (`sky_style`) | What you see | Frame rate |
+|---|---|---|
+| **Written in the stars** (`STARS_WORDS`, the default) | The scene described below: words written in stars over the solar system. | 30 fps |
+| **Solar system** (`SOLAR`) | The solar system alone, a little larger, centred where the words were. | 30 fps |
+| **Aurora** (`AURORA`) | Three layered curtains of vertical streaks drifting and swaying: green, teal and violet at night, soft teal and peach by day. Added to the sky, dimmed by cloud and dust. | 15 fps (30 while it rains) |
+| **Constellations** (`CONSTELLATIONS`) | Orion, Cassiopeia, Ursa Major, Cygnus, Scorpius and Leo, one at a time in the band where the words sit: stars fade in, lines are drawn one after another, it holds about 6 seconds, then fades, with its name in faint small type. Brighter and haloed by day. | 30 fps |
+| **Calm gradient** (`GRADIENT`) | The time-of-day sky with four huge soft glows drifting on cycles of minutes and a breathing band at the horizon: indigo and violet at night, terracotta and rose around dusk, teal and peach by day. No stars. | 15 fps |
+| **Off** (`OFF`) | The still sky: time-of-day gradient, stars and the current weather frozen. No frame loop at all. | none |
+
+`living_bg = false` also means Off, whatever `sky_style` says. An unknown or missing `sky_style` is the default.
+
+**Custom words.** `sky_words` holds one to three words separated by `|` (default `Topia|Asia`). Each word is trimmed, empty ones are dropped, and each is cut to 10 characters; if nothing is left the default is used. Arabic works: the cursive face has no Arabic letters, so Arabic words use a bold sans-serif face, and the pen writes them right to left.
+
+**Preview tiles.** `SkyPreview(style, words, modifier)` is a live 9:16 miniature (120 dp wide) drawn by the same code, and `SkyStylePicker(selected, onSelect, words)` shows the six as a scrolling row with names and a ring on the selected one. A tile animates only while it is on screen and the app is resumed.
+
 **The names.** The sky alternates between **Topia** and **Asia**. Each word lives for about 18 seconds:
 
 1. A glowing terracotta "pen" sweeps left to right, and stars leave their places in the sky to fly in behind it, each with a short comet tail.
@@ -73,7 +90,7 @@ The moon shows its real phase. A faint band of light crosses the sky.
 3. The stars drift back to their places, left to right, and the sky rests for a moment with only the planets moving.
 4. The pen writes the other word.
 
-Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. To change the words, edit `WORDS` in `LivingBackground.kt`.
+Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. The words are yours to choose; see **Sky styles** below.
 
 **The solar system.** Behind the words, a tilted solar system turns around a soft warm Sun:
 
@@ -103,7 +120,8 @@ Both words have the same letter size and star spacing, and sit in the empty band
 
 - The sky gradient and background stars are rendered once a minute into a half-resolution bitmap.
 - All glows come from one pre-rendered sprite, and the scene sits on its own render layer.
-- It animates at 30 fps, and keeps moving while you swipe between pages so it never stalls and jumps. It pauses under the app drawer, when another app is open, and when the screen is off.
+- Each style keeps to the same budget: static layers in the half-resolution bitmap, a frame loop of at most 30 fps (15 for Aurora and Calm gradient, none for Off) that runs only while Home is resumed and uncovered, and no allocation per frame (sprites, colour filters and paints are built once per minute).
+- It animates at 30 fps in the default style, and keeps moving while you swipe between pages so it never stalls and jumps. It pauses under the app drawer, when another app is open, and when the screen is off.
 
 ## AI Today
 
