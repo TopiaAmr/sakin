@@ -37,13 +37,13 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 | **Home** | Large clock and date with a greeting. Tap the clock to open alarms. **Long-press the clock** to turn the living background on or off. |
 | **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. The bookmark button saves what you typed to the Inbox (see Capture below). |
 | **For now** | Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
-| **Dock** | Phone, WhatsApp, Maps and Camera. |
+| **Dock** | Phone, WhatsApp, Maps and Camera, then the round **Capture** slot at the right end. |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Pages** | Four pages, left to right: **Expenses \| Inbox \| Home \| AI Today**. Home is the start page. |
 | **Expenses** | Two swipes right from Home. A full SMS-based money view; see [Expenses](#expenses). |
 | **Inbox** | One swipe right from Home. Every Item you saved: open Tasks, Notes and a collapsed Done list, with search; see [Capture & Tasks](#capture--tasks). |
 | **AI Today** | Swipe left from Home. The latest AI news and quick Medium tutorials; see [AI Today](#ai-today). |
-| **Capture button** | A round floating button above the Home dock on Home, Inbox and AI Today (hidden on Expenses, under the app drawer and while the keyboard is open). Tap opens the Capture pop-up; long-press starts a Voice capture. |
+| **Capture button** | The fifth slot of the Home dock, right-most: a round glass circle with a note-add icon in the accent colour, so it does not look like an app. Tap opens the Capture pop-up; long-press starts a Voice capture. It is fixed: it cannot be moved or removed. |
 | **Capture** | Save what you type as an Item: the **Save** button on the Claude card, or the **Capture** Quick Settings tile. Tap the tile for the text pop-up; **long-press it for a Voice capture**. To add the tile: swipe down twice → pencil (edit) → drag **Capture** into your tiles. See [Capture & Tasks](#capture--tasks). |
 | **Voice capture** | Speak in Egyptian Arabic, English or both; Gemma on the phone turns it into Items you check before saving. See [Voice capture](#voice-capture). |
 | **Tasks & reminders** | A Task with a time rings at that time with **Done** and **Snooze 1h**. Reminders survive a reboot. |
@@ -195,7 +195,7 @@ Hacker News stories are kept only when the title is about AI, matched by keyword
 
 - **Claude card:** type, then tap the bookmark (Save to Inbox) button.
 - **Quick Settings tile:** tap opens the Capture pop-up, a small card over whatever app you are in, with a text field, a mic, **Save** and **Ask Claude**. Long-press starts a Voice capture.
-- **Capture button:** the round button on Home, Inbox and AI Today (see the table above).
+- **Capture button:** the right-most slot of the Home dock (see the table above).
 
 Typed text is saved word for word. No AI is involved. The confirmation step guesses Note or Task, and you can switch it with one tap.
 
@@ -468,7 +468,7 @@ Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. Wi
 
 ```
 app/src/main/java/app/sakin/launcher/
-├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), Capture button, dev hooks
+├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), dev hooks
 ├── CaptureActivity.kt         Capture pop-up (text, mic, Save, Ask Claude)
 ├── LauncherViewModel.kt       state, reload-on-change, AI run
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction

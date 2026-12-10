@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +41,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.sakin.launcher.CaptureActivity
 import app.sakin.launcher.HomeState
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
@@ -208,8 +216,13 @@ private fun SmartRow(app: AppEntry, repo: AppRepository) {
     }
 }
 
+/**
+ * The dock: four apps, then the Capture slot at the right end so the apps keep their positions.
+ * Five 56 dp slots take 280 dp of the ~312 dp inside the dock on a 384 dp screen; SpaceEvenly shrinks the gaps, never the icons.
+ */
 @Composable
 private fun Dock(apps: List<AppEntry>, repo: AppRepository) {
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp)).padding(vertical = 12.dp, horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -219,6 +232,32 @@ private fun Dock(apps: List<AppEntry>, repo: AppRepository) {
             Box(Modifier.size(56.dp).clip(CircleShape).clickable { repo.launch(app) }, contentAlignment = Alignment.Center) {
                 AppIcon(app, repo, 48.dp)
             }
+        }
+        // Not an app: fixed, never removable or draggable. Tap: Capture pop-up. Long-press: opens it already recording.
+        CaptureSlot(
+            onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
+            onHold = { context.startActivity(CaptureActivity.intent(context, startVoice = true)) },
+        )
+    }
+}
+
+/** Round glass Capture slot, the same 56 dp touch area and 48 dp disc as a dock app, with the accent icon so it reads as an action. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier.size(56.dp).clip(CircleShape)
+            .semantics { contentDescription = "Capture (hold to record)" }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onTap,
+                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(48.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.claude, modifier = Modifier.size(24.dp))
         }
     }
 }
