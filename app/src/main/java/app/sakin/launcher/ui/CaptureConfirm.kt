@@ -61,7 +61,11 @@ fun SaveConfirm(
     var kind by remember(text) { mutableStateOf(TimeParser.guessKind(text, now)) }
     var keepTime by remember(text) { mutableStateOf(true) }
     var removePhrase by remember(text) { mutableStateOf(false) }
-    val due = parsed.dueAt.takeIf { kind == ItemKind.TASK && keepTime }
+    // The time is worked out again when Save is tapped (the owner may have waited). If the shown time has
+    // passed by then, [rolledTo] holds the next occurrence and the owner confirms it with another tap.
+    var rolledTo by remember(text) { mutableStateOf<Long?>(null) }
+    var passed by remember(text) { mutableStateOf(false) }
+    val shownDue = rolledTo ?: parsed.dueAt
 
     Column(modifier.fillMaxWidth()) {
         Text(highlighted(text, parsed.pieces), style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -78,19 +82,19 @@ fun SaveConfirm(
             }
         }
 
-        if (kind == ItemKind.TASK && parsed.dueAt != null) {
+        if (kind == ItemKind.TASK && shownDue != null) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Tap to ignore the time (the Task is then saved without one).
                 Row(
                     Modifier.clip(RoundedCornerShape(14.dp)).background(if (keepTime) Sakin.claude.copy(alpha = 0.22f) else Sakin.glass)
-                        .clickable { keepTime = !keepTime }.padding(horizontal = 12.dp, vertical = 7.dp),
+                        .clickable { keepTime = !keepTime; passed = false }.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.Schedule, null, tint = if (keepTime) Sakin.claude else Sakin.inkFaint, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        formatDue(context, parsed.dueAt, now),
+                        formatDue(context, shownDue, now),
                         style = Type.small.copy(color = if (keepTime) Sakin.ink else Sakin.inkFaint,
                             textDecoration = if (keepTime) null else TextDecoration.LineThrough)
                     )
@@ -107,6 +111,15 @@ fun SaveConfirm(
             }
         }
 
+        if (passed && kind == ItemKind.TASK) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (shownDue != null) "That time has passed. Moved to the next one; tap Save to keep it, or tap the time to drop it."
+                else "That time has passed. Save to keep the Task without a time.",
+                style = Type.small.copy(color = Sakin.claude)
+            )
+        }
+
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text("Back", style = Type.body.copy(color = Sakin.inkSoft),
@@ -115,8 +128,18 @@ fun SaveConfirm(
             Row(
                 Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude)
                     .clickable {
-                        val title = if (due != null && removePhrase) TimeParser.stripPhrase(text, parsed) else text
-                        onSave(NewItem(kind, title, due, null, ItemSource.TYPED))
+                        val tapped = System.currentTimeMillis()
+                        val fresh = TimeParser.parse(text, tapped)
+                        val wantsTime = kind == ItemKind.TASK && keepTime
+                        if (wantsTime && shownDue != null && shownDue <= tapped) {
+                            // Shown time is already behind us: show the rolled-forward one instead of saving a Task that never rings.
+                            rolledTo = fresh.dueAt; passed = true
+                            if (fresh.dueAt == null) keepTime = false
+                        } else {
+                            val due = fresh.dueAt.takeIf { wantsTime }
+                            val title = if (due != null && removePhrase) TimeParser.stripPhrase(text, fresh) else text
+                            onSave(NewItem(kind, title, due, null, ItemSource.TYPED))
+                        }
                     }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -141,20 +164,21 @@ private fun highlighted(text: String, pieces: List<IntRange>): AnnotatedString =
 }
 
 /**
- * Wraps a save callback: a Task with a time needs notification permission on Android 13+, so ask for it
- * (once, with the system dialog) right before saving. The Item is saved whatever the answer is.
+ * Wraps a save callback. The Item is saved first, always; then, for a Task with a time, the permissions its
+ * reminder needs are asked for: notifications (Android 13+, system dialog), then, the first time only, exact
+ * alarms (system Settings screen).
  */
 @Composable
 fun rememberSaveWithPermission(onSave: (NewItem) -> Unit): (NewItem) -> Unit {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<NewItem?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        pending?.let(onSave); pending = null
+        Reminders.askForExactAlarmsOnce(context)
     }
     return { item ->
-        if (item.kind == ItemKind.TASK && item.dueAt != null && Reminders.needsNotificationPermission(context)) {
-            pending = item
-            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else onSave(item)
+        onSave(item)
+        if (item.kind == ItemKind.TASK && item.dueAt != null) {
+            if (Reminders.needsNotificationPermission(context)) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else Reminders.askForExactAlarmsOnce(context)
+        }
     }
 }

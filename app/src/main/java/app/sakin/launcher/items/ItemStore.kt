@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,7 +38,7 @@ class ItemStore private constructor(context: Context) : SQLiteOpenHelper(context
     /** Every Item, newest first, re-emitted after each change (also changes made by a notification action). */
     val items: Flow<List<Item>> = changed.map { queryAll() }.flowOn(Dispatchers.IO)
 
-    private fun bump() { changed.value = changed.value + 1 }
+    private fun bump() { changed.update { it + 1 } }
 
     // ------------------------------------------------------------ writes
 
@@ -67,20 +68,23 @@ class ItemStore private constructor(context: Context) : SQLiteOpenHelper(context
 
     suspend fun add(item: NewItem): Item? = add(listOf(item)).firstOrNull()
 
-    /** Saves edits to text, kind or time. A Note never keeps a time or a Done mark. */
-    suspend fun update(item: Item) = withContext(Dispatchers.IO) {
-        val old = getBlocking(item.id) ?: return@withContext
-        val task = item.kind == ItemKind.TASK
-        val due = if (task) item.dueAt else null
+    /**
+     * Saves an edit of text, kind and time only. Done is left exactly as stored now (a Task finished from a
+     * notification while the editor was open stays finished); a Note never keeps a time or a Done mark.
+     */
+    suspend fun edit(id: Long, kind: ItemKind, text: String, dueAt: Long?) = withContext(Dispatchers.IO) {
+        val old = getBlocking(id) ?: return@withContext
+        val task = kind == ItemKind.TASK
+        val due = if (task) dueAt else null
         val values = ContentValues().apply {
-            put("kind", item.kind.name); put("text", item.text)
+            put("kind", kind.name); put("text", text)
             put("due_at", due)
-            if (task && item.doneAt != null) put("done_at", item.doneAt) else putNull("done_at")
+            if (!task) putNull("done_at")
             // A new time means a new reminder; an unchanged one must not ring twice.
             if (due != old.dueAt) put("notified", notifiedFor(due, System.currentTimeMillis()))
         }
-        writableDatabase.update("item", values, "id = ?", arrayOf(item.id.toString()))
-        Reminders.sync(app, getBlocking(item.id) ?: return@withContext)
+        writableDatabase.update("item", values, "id = ?", arrayOf(id.toString()))
+        Reminders.sync(app, getBlocking(id) ?: return@withContext)
         bump()
     }
 
@@ -112,6 +116,7 @@ class ItemStore private constructor(context: Context) : SQLiteOpenHelper(context
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
         writableDatabase.delete("item", "id = ?", arrayOf(id.toString()))
         Reminders.cancel(app, id)
+        Reminders.cancelNotification(app, id)
         bump()
     }
 

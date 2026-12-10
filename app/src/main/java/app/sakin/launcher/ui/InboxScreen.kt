@@ -1,8 +1,5 @@
 package app.sakin.launcher.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +38,6 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +63,6 @@ import app.sakin.launcher.items.Item
 import app.sakin.launcher.items.ItemKind
 import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.items.TimeParser
-import kotlinx.coroutines.delay
 
 private val rowBg = Color(0xFF141B1E)
 private val deleteRed = Color(0xFFC96A6A)
@@ -81,29 +76,18 @@ fun InboxScreen(
     items: List<Item>,
     onSetDone: (Item, Boolean) -> Unit,
     onDelete: (Item) -> Unit,
-    onRestore: (Item) -> Unit,
-    onPurgeRecording: (Item) -> Unit,
-    onUpdate: (Item) -> Unit,
+    /** The Item deleted last, restorable for a few seconds; owned by the ViewModel so the page can come and go. */
+    undo: Item?,
+    onUndo: () -> Unit,
+    onEdit: (id: Long, kind: ItemKind, text: String, dueAt: Long?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var doneOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Item?>(null) }
-    var undo by remember { mutableStateOf<Item?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeTick++ }
-
-    // The deleted Item stays restorable for a few seconds; after that its Recording file goes too.
-    LaunchedEffect(undo) {
-        val u = undo ?: return@LaunchedEffect
-        delay(5_000)
-        onPurgeRecording(u); undo = null
-    }
-    fun delete(item: Item) {
-        undo?.let(onPurgeRecording)
-        onDelete(item); undo = item
-    }
 
     val q = query.trim()
     val shown = remember(items, q) { if (q.isEmpty()) items else items.filter { it.text.contains(q, ignoreCase = true) } }
@@ -140,8 +124,7 @@ fun InboxScreen(
                     modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable {
                         runCatching {
                             context.startActivity(
-                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                Reminders.exactAlarmSettingsIntent(context)
                             )
                         }
                     }.padding(14.dp)
@@ -157,11 +140,11 @@ fun InboxScreen(
 
             if (tasks.isNotEmpty()) {
                 item(key = "h-tasks") { SectionLabel("TASKS  ·  ${tasks.size}") }
-                items(tasks, key = { "${it.id}-open" }) { ItemRow(it, now, onSetDone, ::delete, { editing = it }) }
+                items(tasks, key = { "${it.id}-open" }) { ItemRow(it, now, onSetDone, onDelete, { editing = it }) }
             }
             if (notes.isNotEmpty()) {
                 item(key = "h-notes") { SectionLabel("NOTES  ·  ${notes.size}") }
-                items(notes, key = { "${it.id}-note" }) { ItemRow(it, now, onSetDone, ::delete, { editing = it }) }
+                items(notes, key = { "${it.id}-note" }) { ItemRow(it, now, onSetDone, onDelete, { editing = it }) }
             }
             if (done.isNotEmpty()) {
                 item(key = "h-done") {
@@ -177,13 +160,13 @@ fun InboxScreen(
                     }
                 }
                 if (doneOpen || q.isNotEmpty()) {
-                    items(done, key = { "${it.id}-done" }) { ItemRow(it, now, onSetDone, ::delete, { editing = it }) }
+                    items(done, key = { "${it.id}-done" }) { ItemRow(it, now, onSetDone, onDelete, { editing = it }) }
                 }
             }
             item(key = "tail") { Spacer(Modifier.height(96.dp)) }
         }
 
-        undo?.let { u ->
+        if (undo != null) {
             Row(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp)).background(Color(0xFF232C30)).padding(start = 18.dp, end = 6.dp),
@@ -191,7 +174,7 @@ fun InboxScreen(
             ) {
                 Text("Deleted", style = Type.body, modifier = Modifier.weight(1f))
                 Text("Undo", style = Type.body.copy(color = Sakin.claude),
-                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { onRestore(u); undo = null }
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onUndo)
                         .padding(horizontal = 16.dp, vertical = 14.dp))
             }
         }
@@ -201,8 +184,8 @@ fun InboxScreen(
         ItemEditor(
             item = item,
             onDismiss = { editing = null },
-            onSave = { onUpdate(it); editing = null },
-            onDelete = { editing = null; delete(item) },
+            onSave = { kind, text, due -> onEdit(item.id, kind, text, due); editing = null },
+            onDelete = { editing = null; onDelete(item) },
         )
     }
 }
@@ -318,7 +301,7 @@ private fun ItemRow(
 
 /** Edit text, switch Note/Task, set or clear the time, share, delete. */
 @Composable
-private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (Item) -> Unit, onDelete: () -> Unit) {
+private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, String, Long?) -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     var text by remember(item.id) { mutableStateOf(item.text) }
     var kind by remember(item.id) { mutableStateOf(item.kind) }
@@ -371,8 +354,7 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (Item) -> Unit
                     Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude)
                         .alpha(if (text.isBlank()) 0.4f else 1f)
                         .clickable(enabled = text.isNotBlank()) {
-                            onSave(item.copy(kind = kind, text = text, dueAt = if (kind == ItemKind.TASK) due else null,
-                                doneAt = if (kind == ItemKind.TASK) item.doneAt else null))
+                            onSave(kind, text, if (kind == ItemKind.TASK) due else null) // only the edited fields; Done is not touched
                         }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) { Text("Save", style = Type.body) }
