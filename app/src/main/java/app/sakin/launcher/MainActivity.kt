@@ -59,7 +59,16 @@ import app.sakin.launcher.ui.InboxScreen
 import app.sakin.launcher.ui.SakinTheme
 import app.sakin.launcher.ui.SpotlightPanel
 import app.sakin.launcher.ui.SystemBarIcons
-import androidx.compose.foundation.isSystemInDarkTheme
+import app.sakin.launcher.settings.GemmaModel
+import app.sakin.launcher.settings.ModelState
+import app.sakin.launcher.settings.Page
+import app.sakin.launcher.settings.Pages
+import app.sakin.launcher.settings.SakinSettings
+import app.sakin.launcher.settings.SettingsKeys
+import app.sakin.launcher.settings.SettingsSection
+import app.sakin.launcher.ui.LocalSakinBase
+import app.sakin.launcher.ui.settings.SettingsScreen
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -73,7 +82,16 @@ class MainActivity : ComponentActivity() {
         setContent { SakinTheme { LauncherRoot(vm) } }
         handleTestSms(intent)
         // A recreated activity gets the original intent again; only a fresh start may honour it.
-        if (savedInstanceState == null) openInboxIfAsked(intent)
+        if (savedInstanceState == null) { openInboxIfAsked(intent); openSettingsIfAsked(intent) }
+        GemmaModel.get(this).let { model -> lifecycleScope.launch { model.refresh() } }
+    }
+
+    /** Opens Settings if an intent asked for it (a "Download the model" link, the download notification). */
+    private fun openSettingsIfAsked(intent: Intent?) {
+        if (intent?.hasExtra(EXTRA_OPEN_SETTINGS) != true) return
+        val section = SettingsSection.parse(intent.getStringExtra(EXTRA_OPEN_SETTINGS))
+        intent.removeExtra(EXTRA_OPEN_SETTINGS)
+        vm.requestSettings(section)
     }
 
     /** Scrolls to the Inbox if a reminder notification asked for it, and uses the request up. */
@@ -149,20 +167,25 @@ class MainActivity : ComponentActivity() {
         handleTestSms(intent)
         // A reminder notification was tapped.
         openInboxIfAsked(intent)
+        openSettingsIfAsked(intent)
     }
 
     companion object {
+        /** String extra: a [SettingsSection] name; opens Settings scrolled to it. */
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
+
+        /** An intent that brings Home to the front with Settings open at [section]. */
+        fun settingsIntent(context: android.content.Context, section: SettingsSection? = null) =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(EXTRA_OPEN_SETTINGS, (section ?: SettingsSection.HOME).name)
+
         /** Boolean extra: scroll to the Inbox page (used by reminder notifications). */
         const val EXTRA_OPEN_INBOX = "open_inbox"
     }
 }
 
-// Pager pages, left to right: Expenses | Inbox | Home | AI Today. Home is the start page.
-private const val PAGE_EXPENSES = 0
-private const val PAGE_INBOX = 1
-private const val PAGE_HOME = 2
-private const val PAGE_FEED = 3
-private const val PAGE_COUNT = 4
+// Pager pages, left to right: Expenses | Inbox | Home | AI Today (Expenses and AI Today can be switched off in Settings,
+// so indices come from the page list, see Pages.visible). Home is the start page.
 
 @Composable
 private fun LauncherRoot(vm: LauncherViewModel) {
@@ -171,7 +194,21 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val itemsVm: ItemsViewModel = viewModel()
     val items by itemsVm.items.collectAsStateWithLifecycle()
     val undo by itemsVm.undo.collectAsStateWithLifecycle()
-    val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
+    val context = LocalContext.current
+    val settings = remember { SakinSettings.get(context) }
+    val s by settings.state.collectAsStateWithLifecycle()
+    val pages = remember(s.expensesPage, s.aiTodayPage) { Pages.visible(s.expensesPage, s.aiTodayPage) }
+    val pageHome = pages.indexOf(Page.HOME)
+    val pageInbox = pages.indexOf(Page.INBOX)
+    val pageExpenses = pages.indexOf(Page.EXPENSES) // -1 when off
+    val pagesNow by rememberUpdatedState(pages)
+    val pager = rememberPagerState(initialPage = pageHome) { pages.size }
+    // A page was switched on or off (Settings is open over Home): stay on Home, whose index just moved.
+    LaunchedEffect(pages) { pager.scrollToPage(pages.indexOf(Page.HOME)) }
+    // Settings: open over everything; [settingsSection] is where it scrolls to.
+    var settingsOpen by remember { mutableStateOf(false) }
+    var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
+
     var drawerOpen by remember { mutableStateOf(false) }
     // The Search panel (swipe down on Home), and the Item it asks the Inbox to open.
     var searchOpen by remember { mutableStateOf(false) }
@@ -179,7 +216,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     // Quick action "Add expense": set until the Expenses page has opened its add form.
     var openAddExpense by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        vm.openSettings.collect { sec -> settingsSection = sec; settingsOpen = true; drawerOpen = false; searchOpen = false }
+    }
 
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.refreshExpenses()
@@ -190,32 +229,36 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             drawerOpen = false
             searchOpen = false
             focus.clearFocus()
-            pager.animateScrollToPage(PAGE_HOME)
+            settingsOpen = false
+            pager.animateScrollToPage(pagesNow.indexOf(Page.HOME))
         }
     }
     LaunchedEffect(Unit) {
         itemsVm.showInbox.collect {
             drawerOpen = false
             searchOpen = false
-            pager.animateScrollToPage(PAGE_INBOX)
+            pager.animateScrollToPage(pagesNow.indexOf(Page.INBOX))
         }
     }
+    // The Expenses page came back, or the model arrived: read the SMS / model state again.
+    val modelState by remember { GemmaModel.get(context).state }.collectAsStateWithLifecycle()
+    LaunchedEffect(s.expensesPage, modelState is ModelState.Installed) { vm.refreshExpenses() }
     // Status and navigation bar icons: dark only where the screen behind them is a light page (light theme, any page but
     // Home, or the app drawer); Home sits on the dark star sky in both themes.
     // The drawer flips the icons halfway through its slide-in (300 ms), not the moment drawerOpen changes.
     val drawerProgress = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val drawerCovering by remember { derivedStateOf { drawerProgress.value > 0.5f } }
-    val dark = isSystemInDarkTheme()
-    SystemBarIcons(darkIcons = !dark && (drawerCovering || pager.currentPage != PAGE_HOME))
+    val dark = LocalSakinBase.current.dark // the palette in force (Light / Dark / Appearance override), not the phone's setting
+    SystemBarIcons(darkIcons = !dark && (settingsOpen || drawerCovering || pager.currentPage != pageHome))
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = drawerOpen || pager.currentPage != PAGE_HOME) {
-        if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(PAGE_HOME) }
+    BackHandler(enabled = drawerOpen || pager.currentPage != pageHome) {
+        if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(pageHome) }
     }
+    BackHandler(enabled = settingsOpen) { settingsOpen = false } // registered last, so it wins
     LaunchedEffect(drawerOpen, searchOpen) { if (!drawerOpen && !searchOpen) focus.clearFocus() }
 
     // Living background: on by default; long-press the clock to switch to the system wallpaper.
-    val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
-    var livingBg by remember { mutableStateOf(prefs.getBoolean("living_bg", true)) }
+    val livingBg = s.livingBackground // live: the Settings switch, the clock's long-press and anything else write the same pref
     val ambientSource = remember { app.sakin.launcher.ambient.AmbientSource(context) }
     var ambient by remember { mutableStateOf(ambientSource.cached()) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -227,8 +270,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     // Keeps moving across page swipes (pausing during one made it stall, then jump); pauses under the app drawer.
     // In the light theme the other pages are opaque, so it also rests while the pager has settled on one of them; any drag
     // resumes it at once, and it is clock-driven, so it picks up where the clock is rather than where it stopped.
-    val coveredByPage = !isSystemInDarkTheme() && pager.settledPage != PAGE_HOME && !pager.isScrollInProgress
-    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !coveredByPage)
+    val coveredByPage = !dark && pager.settledPage != pageHome && !pager.isScrollInProgress
+    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !coveredByPage && !settingsOpen)
     // Search keeps the sky moving behind it, Spotlight-style: Home's own content fades out instead, so nothing shows through.
     val homeAlpha = animateFloatAsState(if (searchOpen) 0f else 1f, tween(180), label = "homeUnderSearch")
 
@@ -250,7 +293,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             val longPress = viewConfiguration.longPressTimeoutMillis
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (pager.currentPage != PAGE_HOME || pager.isScrollInProgress) return@awaitEachGesture
+                if (pager.currentPage != pageHome || pager.isScrollInProgress) return@awaitEachGesture
                 val velocity = VelocityTracker()
                 velocity.addPosition(down.uptimeMillis, down.position)
                 var lock = DirectionLock.Lock.UNDECIDED
@@ -282,22 +325,23 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             }
         }) {
         CompositionLocalProvider(LocalViewConfiguration provides pagerConfig) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = homeAlpha.value }, beyondViewportPageCount = 1) { page ->
-            when (page) {
-                PAGE_EXPENSES -> ExpensesScreen(
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = homeAlpha.value }, beyondViewportPageCount = 1) { index ->
+            when (pages.getOrNull(index)) {
+                Page.EXPENSES -> ExpensesScreen(
                     state = exp,
                     onGrantSms = {
                         smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS,
                             Manifest.permission.POST_NOTIFICATIONS))
                     },
                     onRunAi = vm::runAi,
+                    onOpenSettings = { settingsSection = SettingsSection.VOICE_AI; settingsOpen = true },
                     onEdit = vm::saveEdit,
                     onAdd = vm::addManual,
                     // Only once the pager has settled on Expenses.
-                    openAdd = openAddExpense && pager.currentPage == PAGE_EXPENSES && !pager.isScrollInProgress,
+                    openAdd = openAddExpense && pager.currentPage == pageExpenses && !pager.isScrollInProgress,
                     onOpenAddHandled = { openAddExpense = false },
                 )
-                PAGE_INBOX -> InboxScreen(
+                Page.INBOX -> InboxScreen(
                     items = items,
                     onSetDone = itemsVm::setDone,
                     onDelete = itemsVm::delete,
@@ -307,25 +351,27 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     openItemId = openItemId,
                     onOpenItemHandled = { openItemId = null },
                 )
-                PAGE_FEED -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == PAGE_FEED)
+                Page.FEED -> app.sakin.launcher.ui.FeedScreen(visible = pages.getOrNull(pager.currentPage) == Page.FEED)
                 else -> HomeScreen(
                     state = home, repo = vm.appRepo,
                     items = items,
                     onCompleteTask = { itemsVm.setDone(it, true) },
-                    onOpenInbox = { scope.launch { pager.animateScrollToPage(PAGE_INBOX) } },
+                    onOpenInbox = { scope.launch { pager.animateScrollToPage(pageInbox) } },
                     onSaveItem = itemsVm::save,
-                    homeVisible = pager.currentPage == PAGE_HOME,
+                    homeVisible = pager.currentPage == pageHome,
                     onAddExpense = {
-                        openAddExpense = true
-                        scope.launch {
-                            // One-shot: if the scroll is interrupted or lands elsewhere, the request is dropped.
-                            try { pager.animateScrollToPage(PAGE_EXPENSES) }
-                            finally { if (pager.currentPage != PAGE_EXPENSES) openAddExpense = false }
+                        val target = pagesNow.indexOf(Page.EXPENSES)
+                        if (target >= 0) {
+                            openAddExpense = true
+                            scope.launch {
+                                // One-shot: if the scroll is interrupted or lands elsewhere, the request is dropped.
+                                try { pager.animateScrollToPage(target) }
+                                finally { if (pager.currentPage != target) openAddExpense = false }
+                            }
                         }
                     },
-                    onToggleBackground = {
-                        livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
-                    },
+                    onToggleBackground = { settings.putBoolean(SettingsKeys.LIVING_BG, !livingBg) },
+                    onOpenSettings = { sec -> settingsSection = sec; settingsOpen = true },
                 )
             }
         }
@@ -360,9 +406,18 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                 onOpenInbox = { id ->
                     searchOpen = false
                     // Open the editor once the page has arrived, so the dialog does not appear over Home.
-                    scope.launch { pager.animateScrollToPage(PAGE_INBOX); openItemId = id }
+                    scope.launch { pager.animateScrollToPage(pageInbox); openItemId = id }
                 },
+                onOpenSettings = { settingsSection = null; settingsOpen = true },
             )
+        }
+
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 12 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 },
+        ) {
+            SettingsScreen(section = settingsSection, onClose = { settingsOpen = false })
         }
     }
 }

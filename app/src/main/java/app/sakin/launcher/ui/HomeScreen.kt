@@ -87,6 +87,11 @@ import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
 import app.sakin.launcher.items.Item
 import app.sakin.launcher.items.NewItem
+import app.sakin.launcher.settings.SakinSettings
+import app.sakin.launcher.settings.SettingsKeys
+import app.sakin.launcher.settings.SettingsSection
+import app.sakin.launcher.ui.settings.HomeMenu
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -107,8 +112,12 @@ fun HomeScreen(
     onAddExpense: () -> Unit = {},
     /** True while Home is the current pager page; the Next meeting refresh pauses otherwise. */
     homeVisible: Boolean = true,
+    /** The long-press menu's Settings (null section = the top) and Animation entries. */
+    onOpenSettings: (SettingsSection?) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val settings = remember { SakinSettings.get(context) }
+    val s by settings.state.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) { now = System.currentTimeMillis(); delay(1_000L * (60 - (now / 1000 % 60))) }
@@ -126,7 +135,7 @@ fun HomeScreen(
 
     // Apps (For now + dock apps) are hidden by default; a double-tap on empty space toggles them. Both flags persist.
     val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
-    var appsVisible by remember { mutableStateOf(prefs.getBoolean(PREF_APPS_VISIBLE, false)) }
+    val appsVisible = s.homeAppsVisible
     // The one-time hint: pending until it has been shown once (or the user toggles), then never again.
     var hintPending by remember { mutableStateOf(!appsVisible && !prefs.getBoolean(PREF_HINT_SHOWN, false)) }
     // Counts the 4 s only while Home is the visible page AND the activity is resumed; leaving earlier cancels the
@@ -143,19 +152,22 @@ fun HomeScreen(
     }
     val view = LocalView.current
     val toggleApps = {
-        appsVisible = !appsVisible
         hintPending = false
-        prefs.edit().putBoolean(PREF_APPS_VISIBLE, appsVisible).putBoolean(PREF_HINT_SHOWN, true).apply()
+        prefs.edit().putBoolean(PREF_HINT_SHOWN, true).apply()
+        settings.putBoolean(SettingsKeys.HOME_APPS_VISIBLE, !appsVisible)
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
     val toggleAppsNow by rememberUpdatedState(toggleApps)
     val toggleLabel = if (appsVisible) "Hide apps" else "Show apps"
     var meetingRowShown by remember { mutableStateOf(false) }
+    LaunchedEffect(s.nextMeeting) { if (!s.nextMeeting) meetingRowShown = false }
+    // Where the long-press menu is open (window px), or null.
+    var menuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
 
     // Everything on Home that sits straight on the sky keeps the light-on-dark palette in both themes. The glass
     // surfaces (Claude card, Quick-action circles, dock) switch to the theme's own palette with OnGlass.
     CompositionLocalProvider(LocalSakin provides SakinDark) {
-    Box(modifier.fillMaxSize().doubleTapOnEmptySpace { toggleAppsNow() }) {
+    Box(modifier.fillMaxSize().doubleTapOnEmptySpace { toggleAppsNow() }.longPressOnEmptySpace(view) { menuAt = it }) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)) {
         Spacer(Modifier.height(28.dp))
         Text(
@@ -165,7 +177,12 @@ fun HomeScreen(
                 context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
                 // TalkBack cannot double-tap on empty space, so the toggle is also a custom action on the clock.
-                .semantics { customActions = listOf(CustomAccessibilityAction(toggleLabel) { toggleAppsNow(); true }) }
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(toggleLabel) { toggleAppsNow(); true },
+                        CustomAccessibilityAction("Sakin settings") { onOpenSettings(null); true },
+                    )
+                }
         )
         Text(
             "$date  ·  $greeting", style = Type.date,
@@ -176,8 +193,8 @@ fun HomeScreen(
                 }
             }
         )
-        NextMeetingLine(homeVisible, onShown = { meetingRowShown = it })
-        val today = remember(items, now) { todayTasks(items, now) }
+        if (s.nextMeeting) NextMeetingLine(homeVisible, onShown = { meetingRowShown = it })
+        val today = remember(items, now, s.today) { if (s.today) todayTasks(items, now) else emptyList() }
         if (today.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             TodaySection(today, now, onCompleteTask, onOpenInbox)
@@ -185,8 +202,10 @@ fun HomeScreen(
         Spacer(Modifier.height(if (today.isEmpty()) 20.dp else 14.dp))
         // Non-interactive surfaces below swallow the press (consumeDown) so a double-tap on them is not "empty space".
         Box(Modifier.consumeDown()) { OnGlass { ClaudeCard(state.claude, repo, onSaveItem = onSaveItem) } }
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.consumeDown()) { QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem) }
+        if (s.quickActions) {
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.consumeDown()) { QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem) }
+        }
 
         Spacer(Modifier.weight(1f))
 
@@ -213,7 +232,7 @@ fun HomeScreen(
             // roughly one app row each (Today: 14 + 16 header + 38 per task; Next meeting: 28; Quick actions: 10 + 48).
             // On 1008x2244 px at 2.625 density (855 dp tall) that leaves room for 6 apps with nothing else shown, so:
             // 6 - Today rows - 1 (meeting line or calendar prompt visible) - 1 (Quick actions), never below 2.
-            val appCount = (6 - today.size - (if (meetingRowShown) 1 else 0) - 1).coerceAtLeast(2)
+            val appCount = (6 - today.size - (if (meetingRowShown) 1 else 0) - (if (s.quickActions) 1 else 0)).coerceAtLeast(2)
             state.smart.take(appCount).forEach { app -> SmartRow(app, repo) }
             }
         }
@@ -235,6 +254,13 @@ fun HomeScreen(
         exit = if (appsVisible) ExitTransition.None else fadeOut(tween(700)),
     ) {
         Text("Double-tap to show apps  ·  swipe down to search", style = Type.small.copy(color = Sakin.inkFaint))
+    }
+    menuAt?.let { at ->
+        HomeMenu(
+            at = at, appsVisible = appsVisible,
+            onSettings = { onOpenSettings(null) }, onAnimation = { onOpenSettings(SettingsSection.ANIMATION) },
+            onToggleApps = { toggleAppsNow() }, onDismiss = { menuAt = null },
+        )
     }
     }
     }
@@ -350,9 +376,11 @@ private fun Dock(apps: List<AppEntry>, repo: AppRepository, appsVisible: Boolean
                 Spacer(Modifier.weight(4f))
             }
             // Not an app: fixed, never removable or draggable. Tap: Capture pop-up. Long-press: opens it already recording.
+            val voiceOn = SakinSettings.get(context).state.collectAsState().value.voiceCapture
             CaptureSlot(
                 onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
-                onHold = { context.startActivity(CaptureActivity.intent(context, startVoice = true)) },
+                // Settings > Voice & AI > Voice capture off: holding does nothing.
+                onHold = if (voiceOn) ({ context.startActivity(CaptureActivity.intent(context, startVoice = true)) }) else null,
             )
         }
     }
@@ -369,18 +397,18 @@ private fun DockSlot(modifier: Modifier, enabled: Boolean, onClick: () -> Unit, 
 /** Round glass Capture slot, the same 56 dp touch area and 48 dp disc as a dock app, with the accent icon so it reads as an action. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RowScope.CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
+private fun RowScope.CaptureSlot(onTap: () -> Unit, onHold: (() -> Unit)?) {
     val haptic = LocalHapticFeedback.current
     Box(Modifier.weight(1f).height(56.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.widthIn(max = 56.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape)
-                .semantics { contentDescription = "Capture (hold to record)" }
+                .semantics { contentDescription = if (onHold != null) "Capture (hold to record)" else "Capture" }
                 .combinedClickable(
                     role = Role.Button,
                     onClickLabel = "Capture",
                     onClick = onTap,
-                    onLongClickLabel = "Record voice capture",
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+                    onLongClickLabel = if (onHold != null) "Record voice capture" else null,
+                    onLongClick = onHold?.let { hold -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); hold() } },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -394,7 +422,6 @@ private fun RowScope.CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
     }
 }
 
-private const val PREF_APPS_VISIBLE = "home_apps_visible"
 private const val PREF_HINT_SHOWN = "home_apps_hint_shown"
 
 /**
@@ -427,6 +454,31 @@ private fun Modifier.doubleTapOnEmptySpace(onDouble: () -> Unit): Modifier = poi
         if (upTime >= 0) {
             if (tracker.onTap(down.uptimeMillis, upTime, down.position.x, down.position.y)) onDouble()
         } else tracker.reset()
+    }
+}
+
+/**
+ * Calls [onLongPress] with the touch point when a press on empty space is held to long-press time without moving: a press
+ * a child took (button, card, clock, dock) never counts, nor does a drag. Passive like [doubleTapOnEmptySpace]: it consumes
+ * nothing. Gives a haptic tick when it fires.
+ */
+private fun Modifier.longPressOnEmptySpace(view: android.view.View, onLongPress: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.isConsumed) return@awaitEachGesture
+        val fired = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.size > 1) return@withTimeoutOrNull false // multi-touch
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                if (change.isConsumed || !change.pressed ||
+                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull false
+            }
+        }
+        if (fired == null) { // timed out while still held and still: a long-press
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onLongPress(down.position)
+        }
     }
 }
 

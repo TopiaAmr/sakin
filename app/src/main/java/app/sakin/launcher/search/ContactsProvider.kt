@@ -7,6 +7,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import app.sakin.launcher.settings.SakinSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -30,6 +31,8 @@ class ContactsProvider private constructor(context: Context) : SearchProvider {
     private val granted: Boolean get() =
         app.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     private val askDismissed: Boolean get() = prefs.getBoolean(PREF_DISMISSED, false)
+    /** Settings > Search > Contacts in Search: off hides contacts (and the ask for the permission) even when granted. */
+    private val enabled: Boolean get() = SakinSettings.get(app).value.contactsInSearch
 
     private class Entry(
         val id: Long, val lookupKey: String, val name: String, val nameKey: String, val photoUri: String?,
@@ -63,17 +66,18 @@ class ContactsProvider private constructor(context: Context) : SearchProvider {
 
     /** Reads the contacts now so the first query is instant. Never throws. */
     suspend fun warm() {
-        try { if (syncPermission()) load() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        try { if (enabled && syncPermission()) load() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 
     /** The name of a contact from a Recent's `id|lookupKey`, or null if it is gone or contacts are not allowed. */
     suspend fun nameOf(contactKey: String): String? {
         val (id, lookup) = RecentStore.parseContact(contactKey) ?: return null
-        if (!syncPermission()) return null
+        if (!enabled || !syncPermission()) return null
         return try { load().firstOrNull { it.id == id && it.lookupKey == lookup }?.name } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     override suspend fun search(q: SearchQuery): List<SearchResult> {
+        if (!enabled) return emptyList()
         if (!syncPermission()) {
             if (askDismissed) return emptyList()
             return listOf(SearchResult("grant_contacts", Section.CONTACTS, "Show contacts in search (stays on the phone) →", null, 0, Target.GrantContacts))

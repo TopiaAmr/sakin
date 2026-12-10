@@ -8,6 +8,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import app.sakin.launcher.settings.SakinSettings
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -244,9 +250,20 @@ private val lightScheme = lightColorScheme(
     onBackground = LightInk,
 )
 
-/** Follows the phone's Light/Dark setting. [MainActivity] and the pop-ups handle `uiMode` themselves, so a switch recomposes in place. */
+/**
+ * Whether the dark palette is in force: the phone's Light/Dark setting, unless Settings > Appearance > Theme overrides it.
+ * Read it here (not `isSystemInDarkTheme()`) anywhere that must follow the override.
+ */
 @Composable
-fun SakinTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun rememberAppDark(): Boolean {
+    val settings = SakinSettings.get(LocalContext.current)
+    val theme by remember(settings) { settings.state.map { it.theme }.distinctUntilChanged() }.collectAsState(settings.value.theme)
+    return theme.resolve(isSystemInDarkTheme())
+}
+
+/** Follows the phone's Light/Dark setting (or the Appearance override). [MainActivity] and the pop-ups handle `uiMode` themselves, so a switch recomposes in place. */
+@Composable
+fun SakinTheme(dark: Boolean = rememberAppDark(), content: @Composable () -> Unit) {
     val palette = if (dark) SakinDark else SakinLight
     CompositionLocalProvider(LocalSakin provides palette, LocalSakinBase provides palette) {
         MaterialTheme(colorScheme = if (dark) darkScheme else lightScheme, content = content)

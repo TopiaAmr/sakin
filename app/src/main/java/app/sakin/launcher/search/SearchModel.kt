@@ -24,6 +24,8 @@ sealed interface Target {
     data class Setting(val entry: SettingEntry) : Target
     data class Web(val query: String) : Target
     data class Claude(val query: String) : Target
+    /** The "Sakin settings" row: opens Sakin's own Settings page. */
+    data object SakinSettings : Target
     /** The row that asks for the Contacts permission. */
     data object GrantContacts : Target
 }

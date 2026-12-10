@@ -119,7 +119,10 @@ import app.sakin.launcher.search.SearchResult
 import app.sakin.launcher.search.Section
 import app.sakin.launcher.search.Rate
 import app.sakin.launcher.search.SettingsProvider
+import app.sakin.launcher.search.SakinSettingsProvider
+import app.sakin.launcher.search.SearchProvider
 import app.sakin.launcher.search.SettingsTable
+import app.sakin.launcher.settings.SakinSettings
 import app.sakin.launcher.search.Target
 import app.sakin.launcher.search.WebProvider
 import kotlinx.coroutines.Dispatchers
@@ -157,6 +160,8 @@ fun SpotlightPanel(
     onClose: () -> Unit,
     /** Open the Inbox page with this Item's editor. */
     onOpenInbox: (Long) -> Unit,
+    /** Open Sakin's own Settings page ("Sakin settings" result). */
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
@@ -182,7 +187,8 @@ fun SpotlightPanel(
                 contacts,
                 InboxProvider { itemsNow },
                 SettingsProvider(),
-                PlacesProvider { actions.mapsInstalled() },
+                SakinSettingsProvider(),
+                *(if (SakinSettings.get(context).value.mapsInSearch) arrayOf(PlacesProvider { actions.mapsInstalled() }) else emptyArray<SearchProvider>()),
                 WebProvider { claudeNow != null },
             )
         )
@@ -256,11 +262,12 @@ fun SpotlightPanel(
         is Target.Setting -> Recent("setting", t.entry.id, t.entry.title)
         is Target.Maps -> Recent("query", t.query, t.query)
         is Target.Web -> Recent("query", t.query, t.query)
-        is Target.Claude, is Target.Answer, Target.GrantContacts -> null
+        is Target.Claude, is Target.Answer, Target.GrantContacts, Target.SakinSettings -> null
     }
 
     fun open(r: SearchResult) {
         if (r.target is Target.GrantContacts) requestContacts()
+        else if (r.target is Target.SakinSettings) finish(null, r.title) { onOpenSettings(); true }
         else finish(recentOf(r.target), r.title) { actions.open(r.target) }
     }
 
@@ -334,7 +341,7 @@ fun SpotlightPanel(
         // The dim area: a tap or a swipe up closes.
         Box(
             // Home's content fades out under Search (MainActivity), so this only tints the moving sky: dark, or the light page colour.
-            Modifier.fillMaxSize().background(if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color(0x8C05080B) else androidx.compose.ui.graphics.Color(0xD9F6F3EE))
+            Modifier.fillMaxSize().background(if (LocalSakinBase.current.dark) androidx.compose.ui.graphics.Color(0x8C05080B) else androidx.compose.ui.graphics.Color(0xD9F6F3EE))
                 .pointerInput(Unit) { detectTapGestures { onClose() } }
                 .pointerInput(Unit) { swipeUpToClose(onClose) }
         )
@@ -580,6 +587,7 @@ private fun Leading(t: Target, title: String, ui: PanelUi, size: androidx.compos
         is Target.Web -> Bubble(Icons.Rounded.Public, size)
         is Target.Claude -> Box(Modifier.size(size).clip(CircleShape).background(Sakin.control), contentAlignment = Alignment.Center) { ClaudeSpark() }
         Target.GrantContacts -> Bubble(Icons.Rounded.Person, size)
+        Target.SakinSettings -> Bubble(Icons.Rounded.Settings, size)
     }
 }
 

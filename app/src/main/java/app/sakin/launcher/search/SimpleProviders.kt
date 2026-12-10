@@ -54,6 +54,22 @@ class SettingsProvider : SearchProvider {
         }
 }
 
+/** One "Sakin settings" row for "settings", "sakin", "إعدادات" and the like; it opens Sakin's own Settings page. */
+class SakinSettingsProvider : SearchProvider {
+    override suspend fun search(q: SearchQuery): List<SearchResult> {
+        val score = ENTRY.score(q.norm)
+        // Above the phone's own settings, so "settings" and "sakin" put this first.
+        return if (score == 0) emptyList()
+        else listOf(SearchResult("sakin_settings", Section.SETTINGS, "Sakin settings", "Sakin", score + 50, Target.SakinSettings))
+    }
+
+    private companion object {
+        /** Only used to score the query; it is never launched. */
+        val ENTRY = SettingEntry("sakin_settings", "Sakin settings",
+            listOf("settings", "setting", "preferences", "options", "sakin", "اعدادات", "إعدادات", "الاعدادات", "الإعدادات", "اعدادات ساكن", "ساكن"), action = "")
+    }
+}
+
 /** Always last: search Google, and hand the text to Claude (only when the Claude app is installed). */
 class WebProvider(private val claudeInstalled: () -> Boolean) : SearchProvider {
     override suspend fun search(q: SearchQuery): List<SearchResult> = buildList {

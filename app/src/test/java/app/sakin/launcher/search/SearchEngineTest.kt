@@ -277,3 +277,27 @@ class SearchEngineTest {
         assertEquals(Recent("query", "a", "bcd"), RecentStore.decode(RecentStore.encode(listOf(sneaky))).single())
     }
 }
+
+class SakinSettingsProviderTest {
+    private fun hit(q: String) = kotlinx.coroutines.runBlocking { SakinSettingsProvider().search(SearchQuery.of(q)) }
+
+    @org.junit.Test fun findsOnEnglishAndArabicWords() {
+        for (q in listOf("settings", "sakin", "sett", "إعدادات", "اعدادات", "ساكن")) {
+            val r = hit(q)
+            org.junit.Assert.assertEquals("query $q", 1, r.size)
+            org.junit.Assert.assertEquals(Target.SakinSettings, r.single().target)
+            org.junit.Assert.assertEquals(Section.SETTINGS, r.single().section)
+        }
+    }
+
+    @org.junit.Test fun ignoresUnrelatedAndShortQueries() {
+        org.junit.Assert.assertTrue(hit("wifi").isEmpty())
+        org.junit.Assert.assertTrue(hit("s").isEmpty())
+    }
+
+    @org.junit.Test fun outranksThePhonesSakinAppInfo() {
+        val ours = hit("sakin").single().score
+        val phone = kotlinx.coroutines.runBlocking { SettingsProvider().search(SearchQuery.of("sakin")) }.single().score
+        org.junit.Assert.assertTrue(ours > phone)
+    }
+}

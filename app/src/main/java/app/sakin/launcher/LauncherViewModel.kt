@@ -10,6 +10,7 @@ import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
 import app.sakin.launcher.apps.UsageRanker
 import app.sakin.launcher.expenses.Direction
+import app.sakin.launcher.settings.SakinSettings
 import app.sakin.launcher.expenses.ManualEntry
 import app.sakin.launcher.expenses.Status
 import app.sakin.launcher.ui.EditorResult
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,6 +92,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var lastSignature: String? = null
     private var loadInFlight = false
 
+    /** Emitted to open Settings (null = at the top); MainActivity's UI collects it. */
+    // A channel, not a replaying flow: a request is used once, and a recreated Activity must not reopen Settings.
+    private val _openSettings = kotlinx.coroutines.channels.Channel<app.sakin.launcher.settings.SettingsSection?>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    val openSettings = _openSettings.receiveAsFlow()
+    fun requestSettings(section: app.sakin.launcher.settings.SettingsSection?) { _openSettings.trySend(section) }
+
     fun homePressed() { _goHome.tryEmit(Unit) }
 
     fun refreshApps() {
@@ -122,6 +130,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshExpenses() {
+        // Settings > Expenses > Expenses page off: the SMS inbox is not read at all.
+        if (!SakinSettings.get(getApplication()).value.expensesPage) { _exp.update { it.copy(loading = false) }; return }
         loadInFlight = true
         viewModelScope.launch {
             _exp.update {
@@ -138,6 +148,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun runAi() {
         if (_exp.value.aiRunning || !expenses.gemma.isAvailable()) return
+        if (!SakinSettings.get(getApplication()).value.aiCategorisation) return
         viewModelScope.launch {
             _exp.update { it.copy(aiRunning = true, aiDone = 0, aiTotal = it.pendingAi) }
             runCatching {

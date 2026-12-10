@@ -39,6 +39,7 @@ class SearchActions(
         is Target.Setting -> openSetting(t.entry)
         is Target.Web -> web(t.query)
         is Target.Claude -> askClaude(t.query)
+        Target.SakinSettings -> true // handled by the panel (it owns the navigation)
         Target.GrantContacts -> true // handled by the panel (it owns the permission launcher)
     }
 
