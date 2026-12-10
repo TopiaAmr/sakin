@@ -32,12 +32,25 @@ class SearchEngine(private val providers: List<SearchProvider>) {
         const val TOP_MIN = 400
 
         /**
+         * Six or more digits, mostly digits, and nothing but phone punctuation (+ - ( ) .) besides them:
+         * "+20 100 123 4567" is a phone number, "12*345678" is a sum.
+         */
+        fun phoneLike(query: String): Boolean {
+            val t = query.filterNot { it.isWhitespace() }
+            val digits = Matching.digitsOf(t).length
+            val others = t.filterNot { Matching.digitsOf(it.toString()).isNotEmpty() }
+            return digits >= 6 && digits * 10 >= t.length * 7 && others.all { it in "+-()." }
+        }
+
+        /**
          * Pure: picks the Top hit (the best eligible score; on a tie the earlier section in [Section.DISPLAY] wins),
          * takes it out of its section, orders rows by score and sections as displayed, and applies the caps.
          * An Answer as Top hit hides Maps: "2+2" is not a place.
          */
         fun assemble(query: String, all: List<SearchResult>): SearchOutput {
-            val top = all.filter { it.section.canBeTopHit && it.score >= TOP_MIN }
+            // Typing a phone number: a contact that has it beats any "answer" the digits happen to make.
+            val phone = phoneLike(query) && all.any { it.target is Target.Contact }
+            val top = all.filter { it.section.canBeTopHit && it.score >= TOP_MIN && !(phone && it.section == Section.ANSWER) }
                 .maxWithOrNull(compareBy<SearchResult> { it.score }.thenBy { -it.section.ordinal })
             val sections = Section.DISPLAY.mapNotNull { s ->
                 if (top?.section == Section.ANSWER && s == Section.PLACES) return@mapNotNull null

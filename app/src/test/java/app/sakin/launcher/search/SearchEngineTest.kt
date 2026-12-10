@@ -201,7 +201,7 @@ class SearchEngineTest {
     }
 
     @Test fun answerProviderUsesTheRate() = runBlocking {
-        val p = AnswerProvider { 50.0 }
+        val p = AnswerProvider { Rate(50.0, "2026-12-10") }
         assertEquals("5,000.00 EGP", p.search(SearchQuery.of("100 usd")).single().title)
         assertEquals("14", p.search(SearchQuery.of("2*7")).single().title)
         assertTrue(p.search(SearchQuery.of("1/0")).isEmpty())

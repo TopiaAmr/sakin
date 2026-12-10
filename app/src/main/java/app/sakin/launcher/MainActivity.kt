@@ -22,7 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -37,7 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import app.sakin.launcher.search.SwipeGesture
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -272,14 +275,35 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                         livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
                     },
                     modifier = Modifier.pointerInput(Unit) {
-                        var total = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { total = 0f },
-                            onDragEnd = {
-                                if (total < -120) drawerOpen = true
-                                else if (total > 120) searchOpen = true
-                            },
-                        ) { _, dy -> total += dy }
+                        // Up opens the drawer, down opens Search. Deliberate vertical swipes only (see SwipeGesture).
+                        val slop = viewConfiguration.touchSlop
+                        val longPress = viewConfiguration.longPressTimeoutMillis
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val velocity = VelocityTracker()
+                            velocity.addPosition(down.uptimeMillis, down.position)
+                            var held = false
+                            var moved = false
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break // a child (scroll, long-press) took it
+                                velocity.addPosition(change.uptimeMillis, change.position)
+                                if (!moved && (change.position - down.position).getDistance() > slop) {
+                                    moved = true
+                                    held = change.uptimeMillis - down.uptimeMillis >= longPress
+                                }
+                                if (!change.pressed) {
+                                    val d = change.position - down.position
+                                    val v = velocity.calculateVelocity()
+                                    when (SwipeGesture.classify(d.x, d.y, v.x, v.y, density, held)) {
+                                        SwipeGesture.Result.UP -> drawerOpen = true
+                                        SwipeGesture.Result.DOWN -> searchOpen = true
+                                        SwipeGesture.Result.NONE -> Unit
+                                    }
+                                    break
+                                }
+                            }
+                        }
                     }
                 )
             }

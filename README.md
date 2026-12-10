@@ -300,27 +300,27 @@ The default set is Scan QR, Pomodoro, Clipboard → Claude and Add expense. **Th
 
 ## Search
 
-Swipe down on Home. A search bar floats near the top over a dimmed Home, the keyboard opens at once, and results appear after you stop typing for about 120 ms. **Back**, a swipe up, a tap on the dim area or opening a result closes it and clears the query. It opens from Home only, and it is not a button.
+Swipe down on Home (a deliberate vertical swipe of about 72 dp, or a quick vertical flick; a long-press drag does not count). A search bar floats near the top over a dimmed Home, the keyboard opens at once, and results appear after you stop typing for about 120 ms. **Back**, a swipe up, a tap on the dim area or opening a result closes it and clears the query. It opens from Home only, and it is not a button.
 
 Results come in groups. The single best match across all of them is the **Top hit**, shown large; **Enter / Go** on the keyboard opens it (with no Top hit, it searches Google).
 
 | Group | What it finds |
 |---|---|
 | **Apps** | The same matching as the drawer: prefix, then word start, then contains, then initials, in Latin and Arabic, with apps you open often ranked a little higher. For the best matches it also lists the app's launcher shortcuts (`LauncherApps.getShortcuts`; Sakin is the home app, so Android allows it). |
-| **Contacts** | By name (Arabic and English, normalized) or by phone digits, at most 4. Each row has **Call** (opens the dialer with the number filled in; no `CALL_PHONE` permission, nothing is dialled until you press call), **Message** and **WhatsApp** (`wa.me`, only if WhatsApp is installed). Tap the row for the contact card. |
+| **Contacts** | By name (Arabic and English, normalized) or by phone digits, at most 4. Each row has **Call** (opens the dialer with the number filled in; no `CALL_PHONE` permission, nothing is dialled until you press call), **Message** and **WhatsApp** (`wa.me`, only if WhatsApp is installed; a local Egyptian number like 0100 123 4567 becomes 20 100 123 4567). Tap the row for the contact card. |
 | **Answer** | A calculation or conversion; tap to copy the result. It becomes the Top hit. |
 | **Inbox** | Notes and open Tasks whose text matches, at most 3. Tap to open the Inbox page with that Item's editor. |
 | **Settings** | About 28 phone settings by English and Arabic words (Wi-Fi, Bluetooth, Battery, Developer options, NFC, VPN, Sakin's own app info and more), at most 3. Each opens its own screen and falls back to main Settings if that fails. |
 | **Maps** | "Search Maps for ..." (`geo:0,0?q=`), and a **Directions** button when Google Maps is installed. No location permission. |
 | **Web** | Always last: **Search Google** and **Ask Claude**, which hands the text to the Claude app exactly like the Claude card (hidden if Claude is not installed). |
 
-**Calculator.** A hand-written recursive-descent parser, with no script engine: `+ − × ÷ * / ^ %`, parentheses, decimals, and Arabic-Indic digits and separators (`٣×٤`, `١٫٥`). `%` is a percent (`200 * 10%` = 20, `100 + 10%` = 110), or a remainder when a number follows (`10 % 3`). `2(3+1)` multiplies. Division by zero, a missing bracket or anything that is not a number gives no answer. Dates and phone numbers such as `2024-12-10` are not treated as sums.
+**Calculator.** A hand-written recursive-descent parser, with no script engine: `+ − × ÷ * / ^ %`, parentheses, decimals, and Arabic-Indic digits and separators (`٣×٤`, `١٫٥`). `%` is a percent (`200 * 10%` = 20, `100 + 10%` = 110), or a remainder when a number follows (`10 % 3`). `2(3+1)` multiplies. Division by zero, a missing bracket or anything that is not a number gives no answer. Phone numbers and dates (`0100 123 4567`, `2024-12-10`, `12-10`) are not treated as sums, and a contact with that number outranks any answer. Results keep 15 significant digits.
 
-**Conversions.** `100 usd`, `100 usd to egp`, `egp to usd`; lengths (km, mi, m, ft, cm, in), weights (kg, lb, g, oz) and temperature (c, f), plus a few Arabic words (دولار, جنيه, كيلو, متر). Currency is **USD ↔ EGP only**, at the same rate Expenses shows (`1 USD = 54.07 EGP`, fetched once a day from `open.er-api.com`). The app has no source for EUR, GBP, SAR or AED, so "50 eur in egp" gives no answer rather than a made-up rate.
+**Conversions.** `100 usd`, `100 usd to egp`, `egp to usd`; lengths (km, mi, m, ft, cm, in), weights (kg, lb, g, oz) and temperature (c, f), plus a few Arabic words (دولار, جنيه, كيلو, متر). Currency is **USD ↔ EGP only**, at the same rate Expenses shows, with the day it was fetched under the answer (`1 USD = 54.07 EGP · 2026-12-10`, or "approx." if it was never fetched). "pound" and جنيه mean the Egyptian pound; the weight is `lb`. The app has no source for EUR, GBP, SAR or AED, so "50 eur in egp" gives no answer rather than a made-up rate.
 
-**Contacts permission.** Until you allow it, one row reads "Show contacts in search (stays on the phone) →". Tap it to be asked for `READ_CONTACTS`; if you chose "don't ask again", it opens Sakin's app settings instead. The ✕ on that row hides it for good. Contacts are read on a background thread, kept in memory for a minute, and never stored or sent anywhere.
+**Contacts permission.** Until you allow it, one row reads "Show contacts in search (stays on the phone) →". Tap it to be asked for `READ_CONTACTS`; if you chose "don't ask again", it opens Sakin's app settings instead. The ✕ on that row hides it for good. Contacts are read once on a background thread and kept in memory until Android reports a change, and never stored or sent anywhere.
 
-**With an empty query** it shows **Suggestions** (your 4 most likely apps, the same list as the drawer's Frequent) and **Recent**: the last 5 results you opened, with a **Clear** link.
+**With an empty query** it shows **Suggestions** (your 4 most likely apps, the same list as the drawer's Frequent) and **Recent**: the last 5 results you opened, with a **Clear** link. Recent is kept in its own file, left out of backup and device transfer; a contact or Inbox Item is saved as an id only and looked up when shown (hidden if it is gone), and Ask Claude prompts are never saved.
 
 **Code.** `search/` holds the logic and `ui/SpotlightPanel.kt` the panel. `SearchEngine` runs a list of `SearchProvider`s in parallel on a background dispatcher, and a newer keystroke cancels the older search. Ranking (`Matching`, `SearchEngine.assemble`), `Calculator`, `Conversions`, the settings table and the recent-list codec are pure Kotlin with JVM tests. To add a source, implement `SearchProvider` and add it to the list in `SpotlightPanel`.
 
@@ -487,7 +487,7 @@ Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. Wi
 - **SMS:** read and parsed on the phone and stored in a local SQLite database. They are never uploaded.
 - **AI:** Gemma runs fully offline. It is given the merchant name and the SMS text, or a Recording, and nothing leaves the phone.
 - **Items, Recordings and calendar data never leave the phone.** Items are in a local SQLite database, Recordings are files in the app's private storage (deleted after 7 days), and the calendar is only read to show the Next meeting line.
-- **Contacts never leave the phone.** Search reads them locally to match what you type, keeps them in memory for a minute, and does not store, log or upload them. Calling, messaging and WhatsApp only open those apps with the number filled in.
+- **Contacts never leave the phone.** Search reads them locally to match what you type, keeps them in memory until they change, and does not store, log or upload them. Calling, messaging and WhatsApp only open those apps with the number filled in.
 - **Search text** is only sent out if you tap **Search Google** or **Ask Claude**, which hand it to the browser or the Claude app.
 - **Microphone:** used only while you are recording. Audio is processed on the phone.
 - **Outgoing requests**, with no identifiers:

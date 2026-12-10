@@ -10,7 +10,11 @@ data class SettingEntry(
     val keywords: List<String>,
     val action: String,
     val ownApp: Boolean = false,
+    /** The lowest Android version that has [action]; older phones open main Settings instead. */
+    val minSdk: Int = 0,
 ) {
+    fun availableOn(sdk: Int) = sdk >= minSdk
+
     private val keys: List<String> by lazy { (listOf(title) + keywords).map(Matching::norm) }
 
     /** Best score of the query against the title and keywords; 0 if it does not match. */
@@ -44,7 +48,7 @@ object SettingsTable {
         SettingEntry("brightness", "Brightness", listOf("dim", "auto brightness", "سطوع", "السطوع", "اضاءة", "إضاءة"), Settings.ACTION_DISPLAY_SETTINGS),
         SettingEntry("sound", "Sound", listOf("volume", "ringtone", "vibration", "media", "صوت", "الصوت", "رنين", "نغمة", "اهتزاز"), Settings.ACTION_SOUND_SETTINGS),
         SettingEntry("dnd", "Do Not Disturb", listOf("dnd", "silent", "focus", "quiet", "عدم الازعاج", "عدم الإزعاج", "صامت", "هادئ"), Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS),
-        SettingEntry("notifications", "Notifications", listOf("alerts", "badges", "اشعارات", "إشعارات", "الاشعارات"), Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS),
+        SettingEntry("notifications", "Notifications", listOf("alerts", "badges", "اشعارات", "إشعارات", "الاشعارات"), Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS, minSdk = 33),
         SettingEntry("apps", "Apps", listOf("applications", "uninstall", "permissions", "تطبيقات", "التطبيقات"), Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
         SettingEntry("storage", "Storage", listOf("space", "memory", "free up", "cache", "تخزين", "التخزين", "مساحة", "ذاكرة"), Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
         SettingEntry("location", "Location", listOf("gps", "maps", "موقع", "الموقع", "تحديد الموقع"), Settings.ACTION_LOCATION_SOURCE_SETTINGS),

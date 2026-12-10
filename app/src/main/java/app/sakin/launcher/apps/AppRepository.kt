@@ -25,7 +25,9 @@ data class AppEntry(
     val searchKey: String = normalizeForSearch("$label ${packageName.substringAfterLast('.')}")
 }
 
-private val arabicDiacritics = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
+// Harakat, the dagger alif and tatweel, plus the invisible direction marks (LRM, RLM, Arabic letter mark) that
+// copied text often carries.
+private val arabicDiacritics = Regex("[\\u064B-\\u065F\\u0670\\u0640\\u200E\\u200F\\u061C]")
 private val combiningMarks = Regex("\\p{Mn}+")
 
 fun normalizeForSearch(s: String): String =
@@ -33,7 +35,7 @@ fun normalizeForSearch(s: String): String =
         .replace(combiningMarks, "")
         .replace(arabicDiacritics, "")
         .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
-        .replace('ة', 'ه').replace('ى', 'ي')
+        .replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي')
 
 class AppRepository(private val context: Context) {
 
@@ -58,14 +60,15 @@ class AppRepository(private val context: Context) {
         return drawable.toBitmap(sizePx).asImageBitmap().also { iconCache[key] = it }
     }
 
-    fun launch(app: AppEntry) {
-        runCatching {
-            launcherApps.startMainActivity(app.component, Process.myUserHandle(), null, null)
-        }.onFailure {
-            context.packageManager.getLaunchIntentForPackage(app.packageName)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?.let(context::startActivity)
-        }
+    /** Starts the app; false if it could not be started (uninstalled, disabled, refused). */
+    fun launch(app: AppEntry): Boolean = try {
+        launcherApps.startMainActivity(app.component, Process.myUserHandle(), null, null)
+        true
+    } catch (_: Exception) {
+        try {
+            val intent = context.packageManager.getLaunchIntentForPackage(app.packageName)
+            if (intent == null) false else { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }
+        } catch (_: Exception) { false }
     }
 
     fun openAppInfo(app: AppEntry) {

@@ -26,8 +26,9 @@ object Calculator {
         if (input.length > MAX_LENGTH) return null
         val s = normalize(input).trim()
         if (s.isEmpty()) return null
-        // "2024-12-10" and "0100-123-4567" are dates and phone numbers, not subtractions ("10-5-4" still is one).
-        if (DATE_OR_PHONE.matches(s)) return null
+        // Phone numbers and dates are not sums: "0100 123 4567", "0100-123-4567", "2024-12-10", "12-10".
+        // ("10 - 5" and "10-5-4" still are maths.)
+        if (LEADING_ZERO_NUMBER.containsMatchIn(s) || DATE_OR_PHONE.matches(s) || SHORT_DATE.matches(s)) return null
         val p = Parser(s)
         val v = try { p.parse() } catch (_: ParseError) { return null }
         if (p.operators == 0 || !v.isFinite()) return null
@@ -40,6 +41,7 @@ object Calculator {
      */
     fun normalize(input: String): String {
         var s = Matching.toAsciiDigits(input)
+            .replace(INVISIBLE_MARKS, "") // LRM, RLM, Arabic letter mark, tatweel
             .replace('٫', '.').replace('٬', ',').replace('،', ',')
             .replace('−', '-').replace('–', '-').replace('—', '-')
             .replace('×', '*').replace('÷', '/').replace('٪', '%')
@@ -56,7 +58,10 @@ object Calculator {
     private const val MAX_DEPTH = 64
     private val THOUSANDS = Regex("(\\d),(\\d{3})(?!\\d)")
     private val DECIMAL_COMMA = Regex("(\\d),(\\d)")
-    private val DATE_OR_PHONE = Regex("(0\\d*|\\d{3,})(-\\d+){2,}")
+    private val INVISIBLE_MARKS = Regex("[\\u200E\\u200F\\u061C\\u0640]")
+    private val LEADING_ZERO_NUMBER = Regex("^0\\d")
+    private val DATE_OR_PHONE = Regex("(0\\d+(-\\d+)+|\\d{3,}(-\\d+){2,})")
+    private val SHORT_DATE = Regex("\\d{1,2}-\\d{1,2}")
 
     private class ParseError : Exception()
     private class Val(val v: Double, val percent: Boolean = false)
@@ -181,13 +186,13 @@ object Calculator {
 object Numbers {
     /**
      * [v] with at most [maxDecimals] decimals (trailing zeros dropped down to [minDecimals]), rounded half up and
-     * to 12 significant digits first. Very large or very small values use scientific notation.
+     * to 15 significant digits first. Very large or very small values use scientific notation.
      */
     fun format(v: Double, maxDecimals: Int = 10, minDecimals: Int = 0, grouped: Boolean = true): String {
         if (!v.isFinite()) return v.toString()
         val abs = kotlin.math.abs(v)
         if (abs >= 1e15 || (abs != 0.0 && abs < 1e-9)) return String.format(java.util.Locale.US, "%.6e", v)
-        var bd = BigDecimal(v).round(MathContext(12, RoundingMode.HALF_UP)).setScale(maxDecimals, RoundingMode.HALF_UP)
+        var bd = BigDecimal(v).round(MathContext(15, RoundingMode.HALF_UP)).setScale(maxDecimals, RoundingMode.HALF_UP)
         bd = bd.stripTrailingZeros()
         if (bd.scale() < minDecimals) bd = bd.setScale(minDecimals)
         if (bd.signum() == 0) bd = BigDecimal.ZERO.setScale(minDecimals)

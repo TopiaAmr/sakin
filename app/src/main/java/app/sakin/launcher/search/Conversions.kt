@@ -5,13 +5,22 @@ import app.sakin.launcher.apps.normalizeForSearch
 /** An inline answer: [title] is the big text, [subtitle] says what it answers, [copy] is what a tap copies. */
 data class Answer(val title: String, val subtitle: String, val copy: String)
 
+/**
+ * The USD to EGP rate Expenses keeps, and the day it was fetched ("2026-12-10"). [day] is null when it has never been
+ * fetched, so [value] is only the built-in default.
+ */
+data class Rate(val value: Double, val day: String?) {
+    /** "1 USD = 54.07 EGP · 2026-12-10", or "... · approx." when the rate was never fetched. */
+    val label: String get() = "1 USD = ${Numbers.format(value, 2, 2)} EGP · ${day ?: "approx."}"
+}
+
 /** The Answer for a query: a calculation, else a unit or currency conversion, else null. Pure. */
 object Answers {
-    fun of(query: String, usdRate: Double): Answer? {
+    fun of(query: String, rate: Rate): Answer? {
         Calculator.evaluate(query)?.let { v ->
             return Answer(Numbers.format(v), query.trim(), Numbers.format(v, grouped = false))
         }
-        return Conversions.convert(query, usdRate)
+        return Conversions.convert(query, rate)
     }
 }
 
@@ -46,7 +55,8 @@ object Conversions {
     private val aliases: Map<String, U> = buildMap {
         fun add(u: U, vararg words: String) = words.forEach { put(normalizeForSearch(it), u) }
         add(usd, "usd", "dollar", "dollars", "\$", "دولار", "دولارات", "دولارا")
-        add(egp, "egp", "le", "l.e", "جنيه", "جنية", "جنيها", "جنيهات")
+        // "pound" is the Egyptian pound here; the weight is only "lb" or "lbs".
+        add(egp, "egp", "le", "l.e", "pound", "pounds", "جنيه", "جنية", "جنيها", "جنيهات")
         add(km, "km", "kms", "kilometer", "kilometers", "kilometre", "kilometres", "كيلومتر", "كم")
         add(m, "m", "meter", "meters", "metre", "metres", "متر", "امتار")
         add(cm, "cm", "centimeter", "centimeters", "سم", "سنتيمتر", "سنتي")
@@ -55,7 +65,7 @@ object Conversions {
         add(inch, "in", "inch", "inches", "انش", "بوصة", "بوصه")
         add(kg, "kg", "kgs", "kilo", "kilos", "kilogram", "kilograms", "كيلو", "كيلوجرام", "كيلوغرام", "كجم")
         add(g, "g", "gram", "grams", "gm", "جرام", "غرام", "جم")
-        add(lb, "lb", "lbs", "pound", "pounds")
+        add(lb, "lb", "lbs")
         add(oz, "oz", "ounce", "ounces", "اونصة", "اوقية")
         add(c, "c", "°c", "celsius", "centigrade", "مئوية", "درجة مئوية")
         add(f, "f", "°f", "fahrenheit", "فهرنهايت")
@@ -70,7 +80,8 @@ object Conversions {
     private val connectors = setOf("to", "in", "into", "as", "الي", "ب")
     private val numberPrefix = Regex("^([-+]?(?:\\d+\\.?\\d*|\\.\\d+))?\\s*(.*)$")
 
-    fun convert(query: String, usdRate: Double): Answer? {
+    fun convert(query: String, rate: Rate): Answer? {
+        val usdRate = rate.value
         if (query.length > 80) return null
         val s = normalizeForSearch(Calculator.normalize(query)).trim()
             .replace("->", " to ").replace("=>", " to ").replace("→", " to ").replace("=", " to ")
@@ -101,7 +112,7 @@ object Conversions {
         val copy = if (currency) Numbers.format(out, 2, 2, grouped = false) else Numbers.format(out, 4, grouped = false)
         val from1 = Numbers.format(v, if (currency) 2 else 6, if (currency) 0 else 0)
         val sub = "$from1 ${from.code} to ${target.code}" +
-            if (currency) "  ·  1 USD = ${Numbers.format(usdRate, 2, 2)} EGP" else ""
+            if (currency) "  ·  ${rate.label}" else ""
         return Answer("$title ${target.code}", sub, copy)
     }
 }

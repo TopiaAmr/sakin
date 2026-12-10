@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and older (12+ uses data_extraction_rules.xml). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="search_recents.xml" />
+</full-backup-content>

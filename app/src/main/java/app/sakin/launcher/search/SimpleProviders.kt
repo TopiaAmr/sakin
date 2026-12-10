@@ -5,9 +5,9 @@ import app.sakin.launcher.items.Item
 // Providers that need no android.* classes beyond what the caller passes in, so they run on the plain JVM in tests.
 
 /** A calculation or conversion. Always the best match when the query is one. */
-class AnswerProvider(private val usdRate: () -> Double) : SearchProvider {
+class AnswerProvider(private val rate: () -> Rate) : SearchProvider {
     override suspend fun search(q: SearchQuery): List<SearchResult> {
-        val a = Answers.of(q.raw, usdRate()) ?: return emptyList()
+        val a = Answers.of(q.raw, rate()) ?: return emptyList()
         return listOf(SearchResult("answer", Section.ANSWER, a.title, a.subtitle, 1000, Target.Answer(a.copy)))
     }
 }
@@ -40,8 +40,7 @@ class InboxProvider(private val items: () -> List<Item>) : SearchProvider {
                 .sortedWith(compareByDescending<Pair<Item, Int>> { it.second }.thenByDescending { it.first.createdAt })
                 .take(max)
                 .map { (item, score) ->
-                    val first = item.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: item.text.trim()
-                    SearchResult("inbox:${item.id}", Section.INBOX, first.take(120), if (item.isTask) "Task" else "Note",
+                    SearchResult("inbox:${item.id}", Section.INBOX, RecentStore.titleOf(item).take(120), if (item.isTask) "Task" else "Note",
                         score, Target.Inbox(item.id))
                 }.toList()
     }

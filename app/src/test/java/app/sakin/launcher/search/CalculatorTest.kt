@@ -15,7 +15,7 @@ class CalculatorTest {
     private fun no(input: String) = assertNull("'$input' should give no answer", Calculator.evaluate(input))
 
     @Test fun basicOperators() {
-        ok(5.0, "2+3"); ok(-1.0, "2-3"); ok(6.0, "2*3"); ok(2.5, "5/2"); ok(8.0, "2^3")
+        ok(5.0, "2+3"); ok(-1.0, "2 - 3"); ok(6.0, "2*3"); ok(2.5, "5/2"); ok(8.0, "2^3")
         ok(14.0, "2 + 3 * 4"); ok(20.0, "(2 + 3) * 4"); ok(1.0, "7 % 3"); ok(1.0, "10 % 3")
     }
 
@@ -53,7 +53,7 @@ class CalculatorTest {
     }
 
     @Test fun multiplicationAndDivisionSigns() {
-        ok(6.0, "2×3"); ok(3.0, "6÷2"); ok(6.0, "2x3"); ok(6.0, "2 X 3"); ok(1.0, "3−2"); ok(1.0, "3–2")
+        ok(6.0, "2×3"); ok(3.0, "6÷2"); ok(6.0, "2x3"); ok(6.0, "2 X 3"); ok(1.0, "3 − 2"); ok(1.0, "3 – 2")
     }
 
     @Test fun arabicIndicDigitsAndSeparators() {
@@ -88,6 +88,7 @@ class CalculatorTest {
     @Test fun datesAndPhoneNumbersAreNotSums() {
         no("2024-12-10"); no("0100-123-4567"); no("010-1234-5678")
         ok(5.0, "10 - 5")               // spaced subtraction is still maths
+        ok(1.0, "10-5-4")
     }
 
     @Test fun veryLongOrDeepInputIsRejectedSafely() {
@@ -113,8 +114,27 @@ class CalculatorTest {
     }
 
     @Test fun answersPreferTheCalculatorAndCopyWithoutSeparators() {
-        val a = Answers.of("1000*1000", 54.0)!!
+        val a = Answers.of("1000*1000", Rate(54.0, null))!!
         assertEquals("1,000,000", a.title); assertEquals("1000000", a.copy); assertEquals("1000*1000", a.subtitle)
-        assertNull(Answers.of("hello", 54.0))
+        assertNull(Answers.of("hello", Rate(54.0, null)))
+    }
+
+    @Test fun phoneLikeInputIsNotMaths() {
+        no("0123+4"); no("01001234567"); no("0100 123 4567"); no("0100-123-4567"); no("05+3"); no("00201001234567+1")
+        no("12-10"); no("1-2"); no("12-3"); no("2024-12-10")
+        ok(-1.0, "2 - 3"); ok(2.0, "12 - 10"); ok(0.5, "0.5+0"); ok(0.0, "0*5"); ok(95.0, "100-5")
+    }
+
+    @Test fun precisionKeepsFifteenDigits() {
+        val a = Answers.of("123456789012345*1", Rate(54.0, null))!!
+        assertEquals("123,456,789,012,345", a.title)
+        assertEquals("123456789012345", a.copy)
+        assertEquals("0.3", Answers.of("0.1+0.2", Rate(54.0, null))!!.copy)
+        assertEquals("123,456,789,012.345", Numbers.format(123456789012.345))
+    }
+
+    @Test fun directionMarksAndTatweelAreIgnored() {
+        ok(5.0, "\u200F٢\u200E+\u061C٣")
+        ok(5.0, "2\u0640+3")
     }
 }

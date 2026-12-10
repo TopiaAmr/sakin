@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
@@ -60,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,11 +86,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import android.widget.Toast
+import kotlinx.coroutines.Job
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -110,6 +117,7 @@ import app.sakin.launcher.search.SearchEngine
 import app.sakin.launcher.search.SearchOutput
 import app.sakin.launcher.search.SearchResult
 import app.sakin.launcher.search.Section
+import app.sakin.launcher.search.Rate
 import app.sakin.launcher.search.SettingsProvider
 import app.sakin.launcher.search.SettingsTable
 import app.sakin.launcher.search.Target
@@ -128,9 +136,6 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.activity()
     else -> null
 }
-
-private fun hasContacts(c: Context) =
-    c.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
 /** Secondary text. inkFaint is under 4.5:1 on the dark panel, so dark uses inkSoft (checked in SpotlightContrastTest). */
 private val faint @Composable get() = if (Sakin.dark) Sakin.inkSoft else Sakin.inkFaint
@@ -155,7 +160,7 @@ fun SpotlightPanel(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    val recentStore = remember { RecentStore(prefs) }
+    val recentStore = remember { RecentStore.open(context) }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
@@ -168,13 +173,11 @@ fun SpotlightPanel(
     val inboxNow by rememberUpdatedState(onOpenInbox)
 
     val actions = remember { SearchActions(context, repo, { claudeNow }, { inboxNow(it) }) }
-    val contacts = remember {
-        ContactsProvider(context, { hasContacts(context) }, { prefs.getBoolean(PREF_CONTACTS_DISMISSED, false) })
-    }
+    val contacts = remember { ContactsProvider.get(context) } // one for the whole app: its cache outlives the panel
     val engine = remember {
         SearchEngine(
             listOf(
-                AnswerProvider { prefs.getFloat("usd_rate", 54f).toDouble() }, // the rate Expenses keeps
+                AnswerProvider { Rate(prefs.getFloat("usd_rate", 54f).toDouble(), prefs.getString("usd_rate_day", null)) }, // what Expenses keeps
                 AppsProvider(context, { appsNow }, { frequentNow }),
                 contacts,
                 InboxProvider { itemsNow },
@@ -191,11 +194,20 @@ fun SpotlightPanel(
     // Bumped when something other than the text changes what the results should be (permission, dismissed row).
     var refresh by remember { mutableIntStateOf(0) }
     var recents by remember { mutableStateOf(recentStore.load()) }
+    // Contact names and Inbox text are looked up now, never stored; a contact or Item that is gone is hidden.
+    val shownRecents by produceState<List<Pair<Recent, String>>>(emptyList(), recents, items, refresh) {
+        val names = HashMap<String, String?>()
+        for (r in recents) if (r.kind == "contact") names[r.key] = contacts.nameOf(r.key)
+        value = recents.mapNotNull { r ->
+            RecentStore.label(r, { id -> items.firstOrNull { it.id == id } }, { names[it] })?.let { r to it }
+        }
+    }
     val whatsapp by produceState(false) { value = withContext(Dispatchers.IO) { actions.whatsappPackage() != null } }
 
     LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show(); contacts.warm() }
     DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ } // back from the permission dialog or app settings
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { onClose() }   // leaving Home closes Search and drops the query
     BackHandler(onBack = onClose)
 
     // Debounced; the next keystroke cancels this block, and that cancels every provider with it.
@@ -227,72 +239,94 @@ fun SpotlightPanel(
         }
     }
 
-    fun finish(recent: Recent?, launch: () -> Unit) {
-        recent?.let(recentStore::add)
-        launch()
-        onClose()
+    /** Runs [launch]; when it worked, remember [recent] and close. When it did not, say so and stay open. */
+    fun finish(recent: Recent?, name: String, launch: () -> Boolean) {
+        if (launch()) {
+            recent?.let(recentStore::add)
+            onClose()
+        } else Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
     }
 
-    fun recentOf(t: Target, title: String): Recent? = when (t) {
+    // What is worth remembering: no Ask Claude prompts, and contacts / Inbox Items only as ids.
+    fun recentOf(t: Target): Recent? = when (t) {
         is Target.App -> Recent("app", t.app.component.flattenToShortString(), t.app.label)
         is Target.Shortcut -> Recent("app", t.app.component.flattenToShortString(), t.app.label)
-        is Target.Contact -> Recent("contact", "${t.id}|${t.lookupKey}", t.name)
-        is Target.Inbox -> Recent("inbox", t.itemId.toString(), title)
+        is Target.Contact -> Recent("contact", RecentStore.contactKey(t.id, t.lookupKey), "")
+        is Target.Inbox -> Recent("inbox", t.itemId.toString(), "")
         is Target.Setting -> Recent("setting", t.entry.id, t.entry.title)
         is Target.Maps -> Recent("query", t.query, t.query)
         is Target.Web -> Recent("query", t.query, t.query)
-        is Target.Claude -> Recent("query", t.query, t.query)
-        is Target.Answer, Target.GrantContacts -> null
+        is Target.Claude, is Target.Answer, Target.GrantContacts -> null
     }
 
     fun open(r: SearchResult) {
         if (r.target is Target.GrantContacts) requestContacts()
-        else finish(recentOf(r.target, r.title)) { actions.open(r.target) }
+        else finish(recentOf(r.target), r.title) { actions.open(r.target) }
     }
 
-    fun openRecent(r: Recent) {
+    fun openRecent(r: Recent, name: String) {
         when (r.kind) {
             "query" -> query = r.key
             "app" -> appsNow.firstOrNull { it.component.flattenToShortString() == r.key }
-                ?.let { app -> finish(r) { repo.launch(app) } }
-            "setting" -> SettingsTable.byId(r.key)?.let { e -> finish(r) { actions.open(Target.Setting(e)) } }
-            "contact" -> r.key.split('|').takeIf { it.size == 2 }?.let { (id, lookup) ->
-                id.toLongOrNull()?.let { finish(r) { actions.openContactCard(it, lookup) } }
-            }
-            "inbox" -> r.key.toLongOrNull()?.let { id -> finish(r) { actions.open(Target.Inbox(id)) } }
+                ?.let { app -> finish(r, name) { repo.launch(app) } }
+            "setting" -> SettingsTable.byId(r.key)?.let { e -> finish(r, name) { actions.open(Target.Setting(e)) } }
+            "contact" -> RecentStore.parseContact(r.key)?.let { (id, lookup) -> finish(r, name) { actions.openContactCard(id, lookup) } }
+            "inbox" -> r.key.toLongOrNull()?.let { id -> finish(r, name) { actions.open(Target.Inbox(id)) } }
         }
     }
 
     val ui = remember(whatsapp) {
         PanelUi(repo, whatsapp)
     }
-    val rowActions = RowActions(
-        open = ::open,
-        call = { c, n -> finish(recentOf(c, c.name)) { actions.call(n) } },
-        message = { c, n -> finish(recentOf(c, c.name)) { actions.message(n) } },
-        whatsapp = { c, n -> finish(recentOf(c, c.name)) { actions.whatsapp(n) } },
-        directions = { m -> finish(recentOf(m, m.query)) { actions.directions(m.query) } },
-        dismissContactsAsk = { prefs.edit().putBoolean(PREF_CONTACTS_DISMISSED, true).apply(); refresh++ },
+    // Handlers are rebuilt every composition so they see current state; the stable wrapper keeps rows from recomposing.
+    val latest = rememberUpdatedState(
+        RowActions(
+            open = ::open,
+            call = { c, n -> finish(recentOf(c), c.name) { actions.call(n) } },
+            message = { c, n -> finish(recentOf(c), c.name) { actions.message(n) } },
+            whatsapp = { c, n -> finish(recentOf(c), "WhatsApp") { actions.whatsapp(n) } },
+            directions = { m -> finish(recentOf(m), "Maps") { actions.directions(m.query) } },
+            dismissContactsAsk = { prefs.edit().putBoolean(PREF_CONTACTS_DISMISSED, true).apply(); refresh++ },
+        )
     )
-
-    fun go() {
-        // Enter before the debounce has run: search for exactly what is typed, then open its best result.
-        val o = output
-        if (o != null && outputFor == query) o.go?.let(::open)
-        else if (query.isNotBlank()) scope.launch { engine.search(query).go?.let(::open) }
+    val rowActions = remember {
+        RowActions(
+            open = { latest.value.open(it) },
+            call = { c, n -> latest.value.call(c, n) },
+            message = { c, n -> latest.value.message(c, n) },
+            whatsapp = { c, n -> latest.value.whatsapp(c, n) },
+            directions = { latest.value.directions(it) },
+            dismissContactsAsk = { latest.value.dismissContactsAsk() },
+        )
     }
 
-    // A swipe up that the list cannot use (nothing to scroll) closes the panel too.
-    val closeOnSwipeUp = remember {
+    // Enter: one launch at a time (a second Go while the first is still running is ignored).
+    var goJob by remember { mutableStateOf<Job?>(null) }
+    fun go() {
+        if (goJob?.isActive == true || query.isBlank()) return
+        val typed = query
+        goJob = scope.launch {
+            // Before the debounce has run, search for exactly what is typed, then open its best result.
+            val o = output.takeIf { outputFor == typed } ?: engine.search(typed)
+            o.go?.let(::open)
+        }
+    }
+
+    // A swipe up that the list cannot use (nothing to scroll) closes the panel too: 64 dp of it in one drag.
+    val closeDistance = with(LocalDensity.current) { 64.dp.toPx() }
+    val closeOnSwipeUp = remember(closeDistance) {
         object : NestedScrollConnection {
             var up = 0f
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y < 0 && !listState.canScrollBackward && !listState.canScrollForward) {
                     up += -available.y
-                    if (up > 180f) { up = 0f; onClose() }
+                    if (up > closeDistance) { up = 0f; onClose() }
                 } else if (available.y >= 0) up = 0f
                 return Offset.Zero
             }
+            // Each drag ends in a fling: start the next one from zero.
+            override suspend fun onPreFling(available: Velocity): Velocity { up = 0f; return Velocity.Zero }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity { up = 0f; return Velocity.Zero }
         }
     }
 
@@ -320,23 +354,25 @@ fun SpotlightPanel(
                 val out = output
                 if (query.isBlank()) {
                     suggestions(
-                        frequent = frequent.take(4), recents = recents, apps = apps, ui = ui,
-                        onApp = { app -> finish(Recent("app", app.component.flattenToShortString(), app.label)) { repo.launch(app) } },
-                        onRecent = ::openRecent,
+                        frequent = frequent.take(4), recents = shownRecents, apps = apps, ui = ui,
+                        onApp = { app -> finish(Recent("app", app.component.flattenToShortString(), app.label), app.label) { repo.launch(app) } },
+                        onRecent = { r, name -> openRecent(r, name) },
                         onClear = { recentStore.clear(); recents = emptyList() },
                     )
                 } else if (out != null) {
                     out.top?.let { top ->
                         item(key = "h-top") { SectionLabel("TOP HIT") }
-                        item(key = "top") { Card { ResultRow(top, big = true, ui = ui, actions = rowActions) } }
+                        item(key = "top") { Card { key(top.key) { ResultRow(top, big = true, ui = ui, actions = rowActions) } } }
                     }
                     for (section in out.sections) {
                         item(key = "h-${section.section}") { SectionLabel(section.section.label.uppercase()) }
                         item(key = "s-${section.section}") {
                             Card {
                                 section.results.forEachIndexed { i, r ->
-                                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Sakin.glassStroke))
-                                    ResultRow(r, big = false, ui = ui, actions = rowActions)
+                                    key(r.key) { // rows keep their state (photos are not decoded again) when results change
+                                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Sakin.glassStroke))
+                                        ResultRow(r, big = false, ui = ui, actions = rowActions)
+                                    }
                                 }
                             }
                         }
@@ -349,7 +385,8 @@ fun SpotlightPanel(
 
 private suspend fun PointerInputScope.swipeUpToClose(onClose: () -> Unit) {
     var total = 0f
-    detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total < -150f) onClose() }) { _, dy -> total += dy }
+    val distance = 56.dp.toPx()
+    detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = { if (total < -distance) onClose() }) { _, dy -> total += dy }
 }
 
 private class PanelUi(val repo: AppRepository, val whatsapp: Boolean)
@@ -385,19 +422,20 @@ private fun SearchBar(
                 textStyle = Type.body, cursorBrush = SolidColor(if (Sakin.dark) Sakin.ink else Sakin.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { onGo() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search" }
             )
         }
-        if (query.isNotEmpty()) Icon(
-            Icons.Rounded.Close, "Clear search", tint = Sakin.inkSoft,
-            modifier = Modifier.size(32.dp).clip(CircleShape).clickable { onChange("") }.padding(6.dp)
-        )
+        // The icon is 20 dp; the touch target around it is 48 dp.
+        if (query.isNotEmpty()) Box(
+            Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onChange("") },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Close, "Clear search", tint = Sakin.inkSoft, modifier = Modifier.size(20.dp)) }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text, style = Type.label.copy(color = faint), modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+    Text(text, style = Type.label.copy(color = faint), modifier = Modifier.padding(start = 8.dp, top = 6.dp).semantics { heading() })
 }
 
 @Composable
@@ -410,11 +448,11 @@ private fun Card(content: @Composable () -> Unit) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.suggestions(
     frequent: List<AppEntry>,
-    recents: List<Recent>,
+    recents: List<Pair<Recent, String>>,
     apps: List<AppEntry>,
     ui: PanelUi,
     onApp: (AppEntry) -> Unit,
-    onRecent: (Recent) -> Unit,
+    onRecent: (Recent, String) -> Unit,
     onClear: () -> Unit,
 ) {
     if (frequent.isNotEmpty()) {
@@ -439,7 +477,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.suggestions(
     if (recents.isNotEmpty()) {
         item(key = "h-recent") {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("RECENT", style = Type.label.copy(color = faint), modifier = Modifier.weight(1f))
+                Text("RECENT", style = Type.label.copy(color = faint), modifier = Modifier.weight(1f).semantics { heading() })
                 Text(
                     "Clear", style = Type.small.copy(color = Sakin.accent),
                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClear)
@@ -449,10 +487,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.suggestions(
         }
         item(key = "recent") {
             Card {
-                recents.forEachIndexed { i, r ->
+                recents.forEachIndexed { i, (r, label) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Sakin.glassStroke))
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { onRecent(r) }
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { onRecent(r, label) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -465,7 +503,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.suggestions(
                             else -> Icons.Rounded.Search
                         }, 32.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text(r.label, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(label, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -520,10 +558,12 @@ private fun ResultRow(r: SearchResult, big: Boolean, ui: PanelUi, actions: RowAc
 
 @Composable
 private fun RoundButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-    Box(
-        Modifier.padding(start = 6.dp).size(40.dp).clip(CircleShape).background(Sakin.control).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, description, tint = Sakin.ink, modifier = Modifier.size(20.dp)) }
+    // 48 dp to touch, a 40 dp circle to look at.
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(Sakin.control), contentAlignment = Alignment.Center) {
+            Icon(icon, description, tint = Sakin.ink, modifier = Modifier.size(20.dp))
+        }
+    }
 }
 
 @Composable

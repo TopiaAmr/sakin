@@ -32,6 +32,8 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Sakin"
         android:supportsRtl="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:extractNativeLibs="false"
         android:largeHeap="true">
 

@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConversionsTest {
-    private val rate = 54.0
+    private val rate = Rate(54.0, "2026-12-10")
 
     private fun conv(q: String) = Conversions.convert(q, rate)
     private fun title(q: String) = conv(q)?.title
@@ -33,9 +33,9 @@ class ConversionsTest {
     }
 
     @Test fun noRateNoCurrencyAnswer() {
-        assertNull(Conversions.convert("100 usd", 0.0)); assertNull(Conversions.convert("100 usd", -1.0))
-        assertNull(Conversions.convert("100 usd", Double.NaN))
-        assertEquals("62.1371 mi", Conversions.convert("100 km", 0.0)?.title) // units do not need it
+        assertNull(Conversions.convert("100 usd", Rate(0.0, null))); assertNull(Conversions.convert("100 usd", Rate(-1.0, null)))
+        assertNull(Conversions.convert("100 usd", Rate(Double.NaN, null)))
+        assertEquals("62.1371 mi", Conversions.convert("100 km", Rate(0.0, null))?.title) // units do not need it
     }
 
     @Test fun lengths() {
@@ -101,7 +101,7 @@ class ConversionsTest {
         val a = conv("100 usd")!!
         assertEquals("5,400.00 EGP", a.title)
         assertEquals("5400.00", a.copy)
-        assertEquals("100 USD to EGP  ·  1 USD = 54.00 EGP", a.subtitle)
+        assertEquals("100 USD to EGP  ·  1 USD = 54.00 EGP · 2026-12-10", a.subtitle)
         assertEquals("62.1371", conv("100 km")!!.copy)
     }
 
@@ -125,6 +125,22 @@ class ConversionsTest {
     }
 
     @Test fun overflowGivesNothing() {
-        assertNull(Conversions.convert("1" + "0".repeat(400) + " usd", 54.0))
+        assertNull(Conversions.convert("1" + "0".repeat(400) + " usd", rate))
+    }
+
+    @Test fun rateNoteSaysWhenItWasFetchedOrApprox() {
+        assertEquals("1 USD = 54.07 EGP · 2026-12-10", Rate(54.07, "2026-12-10").label)
+        assertEquals("100 USD to EGP  ·  1 USD = 54.00 EGP · approx.", Conversions.convert("100 usd", Rate(54.0, null))!!.subtitle)
+        assertEquals("5,400.00 EGP", Conversions.convert("100 usd", Rate(54.0, null))!!.title)
+    }
+
+    @Test fun poundMeansEgyptianPoundAndLbIsTheWeight() {
+        assertEquals("1.85 USD", title("100 pound"))
+        assertEquals("1.85 USD", title("100 pounds"))
+        assertEquals("1.85 USD", title("100 pounds to usd"))
+        assertEquals("5,400.00 EGP", title("100 usd to pounds"))
+        assertEquals("0.4536 kg", title("1 lb"))
+        assertEquals("0.4536 kg", title("1 lbs"))
+        assertNull(title("1 pound to kg"))
     }
 }
