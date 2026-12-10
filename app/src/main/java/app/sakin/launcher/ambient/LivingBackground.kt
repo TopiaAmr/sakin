@@ -375,77 +375,73 @@ private fun DrawScope.drawMoon(f: Frame, clip: Path, glow: ImageBitmap) {
 
 // ---- the name ------------------------------------------------------------------------------
 
-private const val PHASE = 15f        // each word is on screen this long
+// One word's life: written from the sky (0.5–7.8 s), held, returned home (12.5–16.7 s), a quiet beat.
+private const val PHASE = 18.5f
 private const val WRITE_START = 0.5f
 private const val WRITE_SPAN = 5.5f   // the pen crosses the word in this long
-private const val FLIGHT = 1.8f       // each star's flight to its new place
+private const val FLIGHT = 1.8f       // each star's flight to its place
+private const val LEAVE_START = 12.5f
+private const val LEAVE_SPAN = 2f     // stars leave left → right over this long
+private const val LEAVE_FLIGHT = 2.2f
 
 private fun ease(x: Float): Float { val c = x.coerceIn(0f, 1f); return if (c < 0.5f) 4 * c * c * c else 1 - (-2 * c + 2).let { it * it * it } / 2 }
 
 /**
- * Stars that write a word, hold it, then re-form into the next word, led by a glowing pen.
- * Star i is point i of each word (points are sorted left → right), so the morph flows across.
- * Stars a word doesn't need wait at their home in the sky.
+ * Stars leave their places to write a word behind a glowing pen, hold it, drift back home and
+ * rest for a moment; then the pen writes the next word. Stars a shorter word doesn't need stay home.
  */
 private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) {
     if (s.stars0 == 0) return
     val w = f.w; val h = f.h; val d = f.density
     val k = floor(t / PHASE).toInt()
     val nw = s.words.size
-    val cur = s.words[((k % nw) + nw) % nw]; val old = s.words[(((k - 1) % nw) + nw) % nw]
+    val word = s.words[((k % nw) + nw) % nw]
+    val n = word.size
     val u = t - k * PHASE
     val vis = (1f - f.overcast * 0.6f) * (1f - f.dust * 0.5f)
     val warm = lerp(ink, claude, 0.45f)
     val day = 1f - f.night // against a blue sky the word needs bigger, whiter, haloed stars
-    val cx = w * 0.5f
+    val ww = w * 0.68f * word.spanPx / s.maxSpan // same letter size for every word
+    val cx = w * 0.5f; val top = h * 0.468f - word.aspect * ww * 0.5f
 
-    fun width(word: Word) = w * 0.68f * word.spanPx / s.maxSpan // same letter size for every word
-    fun target(word: Word, i: Int, tt: Float, out: FloatArray) {
-        val ww = width(word); val top = h * 0.468f - word.aspect * ww * 0.5f
-        out[0] = cx + (word.xs[i] - 0.5f) * ww
-        out[1] = top + word.ys[i] * ww + sin(tt * 0.6f + word.xs[i] * 6f) * 1.5f * d
-    }
-    val a0 = FloatArray(2); val b0 = FloatArray(2)
-    /** out = x, y, flight progress, how much it belongs to a word (0 home … 1 word). */
     fun place(i: Int, uu: Float, tt: Float, out: FloatArray) {
         val hm = s.homes[i]
         val hx = hm[0] * w + sin(tt * 0.05f + hm[2]) * 14 * d
         val hy = hm[1] * h + cos(tt * 0.04f + hm[2]) * 10 * d
-        val inOld = i < old.size; val inCur = i < cur.size
-        if (inOld) target(old, i, tt, a0) else { a0[0] = hx; a0[1] = hy }
-        if (inCur) target(cur, i, tt, b0) else { b0[0] = hx; b0[1] = hy }
-        val ord = when { inCur -> i.toFloat() / max(1, cur.size - 1); inOld -> i.toFloat() / max(1, old.size - 1); else -> 1f }
-        val e = ease((uu - WRITE_START - ord * WRITE_SPAN) / FLIGHT)
+        if (i >= n) { out[0] = hx; out[1] = hy; out[2] = 0f; return }
+        val ord = i.toFloat() / max(1, n - 1)
+        val inE = ease((uu - WRITE_START - ord * WRITE_SPAN) / FLIGHT)
+        val outE = ease((uu - LEAVE_START - ord * LEAVE_SPAN) / LEAVE_FLIGHT)
+        val e = inE * (1f - outE)
+        val tx = cx + (word.xs[i] - 0.5f) * ww
+        val ty = top + word.ys[i] * ww + sin(tt * 0.6f + ord * 6f) * 1.5f * d
         val arc = sin(PI.toFloat() * e) * 40 * d // swoop up on the way
-        out[0] = a0[0] + (b0[0] - a0[0]) * e; out[1] = a0[1] + (b0[1] - a0[1]) * e - arc
-        out[2] = e
-        val w0 = if (inOld) 1f else 0f; val w1 = if (inCur) 1f else 0f
-        out[3] = w0 + (w1 - w0) * e
+        out[0] = hx + (tx - hx) * e; out[1] = hy + (ty - hy) * e - arc; out[2] = e
     }
 
-    val now = FloatArray(4); val prev = FloatArray(4)
+    val now = FloatArray(3); val prev = FloatArray(3)
     for (i in 0 until s.stars0) {
         place(i, u, t, now)
-        val e = now[2]; val m = now[3]
+        val e = now[2]
         val p = Offset(now[0], now[1])
         val tw = (0.75f + 0.17f * day) + (0.25f - 0.17f * day) * sin(t * s.homes[i][3] + s.homes[i][2])
         val base = f.starVis.coerceAtLeast(0.25f)
-        val a = (base * 0.7f * (1f - m) + m * 0.95f) * tw * vis
-        val col = lerp(Color.White, warm, m * 0.5f * (1f - 0.7f * day))
+        val a = (base * 0.7f * (1f - e) + e * 0.95f) * tw * vis
+        val col = lerp(Color.White, warm, e * 0.5f * (1f - 0.7f * day))
         if (e in 0.04f..0.96f) {
             // In flight: a short comet tail.
             place(i, u - 0.12f, t - 0.12f, prev)
-            drawLine(col.copy(alpha = a * 0.45f), Offset(prev[0], prev[1]), p, (1f + m) * d, StrokeCap.Round)
+            drawLine(col.copy(alpha = a * 0.45f), Offset(prev[0], prev[1]), p, (1f + e) * d, StrokeCap.Round)
         }
-        if (m > 0.5f && (i % 2 == 0 || day > 0.3f)) sprite(glow, p, (7f + 4f * day) * d, claude, (0.28f + 0.37f * day) * m * vis)
-        drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), (0.9f + (0.7f + 0.8f * day) * m) * d, p)
+        if (e > 0.5f && (i % 2 == 0 || day > 0.3f)) sprite(glow, p, (7f + 4f * day) * d, claude, (0.28f + 0.37f * day) * e * vis)
+        drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), (0.9f + (0.7f + 0.8f * day) * e) * d, p)
     }
 
     // The pen: a bright point leading the writing, left to right.
     val pen = (u - WRITE_START - FLIGHT * 0.85f) / WRITE_SPAN
-    if (pen in 0f..1f && cur.size > 0) {
-        target(cur, (pen * (cur.size - 1)).toInt().coerceIn(0, cur.size - 1), t, a0)
-        val p = Offset(a0[0], a0[1])
+    if (pen in 0f..1f && n > 0) {
+        val i = (pen * (n - 1)).toInt().coerceIn(0, n - 1)
+        val p = Offset(cx + (word.xs[i] - 0.5f) * ww, top + word.ys[i] * ww)
         val fade = (pen * 12f).coerceAtMost(1f) * ((1f - pen) * 12f).coerceAtMost(1f)
         sprite(glow, p, 34 * d, claude, 0.7f * fade * vis)
         sprite(glow, p, 10 * d, ink, 0.9f * fade * vis)

@@ -119,7 +119,8 @@ class MainActivity : ComponentActivity() {
 private fun LauncherRoot(vm: LauncherViewModel) {
     val home by vm.home.collectAsStateWithLifecycle()
     val exp by vm.exp.collectAsStateWithLifecycle()
-    val pager = rememberPagerState(initialPage = 1) { 2 }
+    // Pages: Expenses | Home | AI Today
+    val pager = rememberPagerState(initialPage = 1) { 3 }
     var drawerOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val context = LocalContext.current
@@ -152,10 +153,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             while (true) { ambient = ambientSource.refresh(); kotlinx.coroutines.delay(10 * 60_000L) }
         }
     }
-    // Pauses while Expenses or the app drawer covers it.
-    if (livingBg) app.sakin.launcher.ambient.LivingBackground(
-        ambient, animate = !drawerOpen && pager.currentPage == 1 && !pager.isScrollInProgress,
-    )
+    // Keeps moving across page swipes (pausing made it stall, then jump); pauses only under the app drawer.
+    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen)
 
     Box(
         Modifier.fillMaxSize().background(
@@ -175,6 +174,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onEdit = vm::saveEdit,
                     onAdd = vm::addManual,
                 )
+                2 -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == 2)
                 else -> HomeScreen(
                     state = home, repo = vm.appRepo,
                     onToggleBackground = {

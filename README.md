@@ -14,14 +14,15 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device. The
 
 1. [Features](#features)
 2. [The living background](#the-living-background)
-3. [Expenses](#expenses)
-4. [On-device AI (Gemma)](#on-device-ai-gemma)
-5. [Build, install, set as Home](#build-install-set-as-home)
-6. [Release build and performance](#release-build-and-performance)
-7. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-8. [Privacy](#privacy)
-9. [Known limitations](#known-limitations)
-10. [Project layout](#project-layout)
+3. [AI Today](#ai-today)
+4. [Expenses](#expenses)
+5. [On-device AI (Gemma)](#on-device-ai-gemma)
+6. [Build, install, set as Home](#build-install-set-as-home)
+7. [Release build and performance](#release-build-and-performance)
+8. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
+9. [Privacy](#privacy)
+10. [Known limitations](#known-limitations)
+11. [Project layout](#project-layout)
 
 ---
 
@@ -35,6 +36,7 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device. The
 | **Dock** | Phone, WhatsApp, Maps and Camera. |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Expenses** | Swipe right from Home. A full SMS-based money view; see [Expenses](#expenses). |
+| **AI Today** | Swipe left from Home. The latest AI news and quick Medium tutorials; see [AI Today](#ai-today). |
 
 ## The living background
 
@@ -48,12 +50,12 @@ The sky follows the real sun over Cairo:
 
 The moon shows its real phase. A faint band of light crosses the sky.
 
-**The names.** The sky alternates between **Topia** and **Asia**, each shown for 15 seconds:
+**The names.** The sky alternates between **Topia** and **Asia**. Each word lives for about 18 seconds:
 
-1. A glowing terracotta "pen" sweeps left to right across the next word.
-2. Behind it, each star flies from its place in the current word to its place in the next one, with a short comet tail. Stars sit in the same left-to-right order in both words, so the change flows across the screen.
-3. Stars the shorter word doesn't need drift back into the sky, and return when the longer word is written again.
-4. The finished word holds and breathes gently until the next change.
+1. A glowing terracotta "pen" sweeps left to right, and stars leave their places in the sky to fly in behind it, each with a short comet tail.
+2. The finished word holds and breathes gently for about 5 seconds.
+3. The stars drift back to their places, left to right, and the sky rests for a moment with only the planets moving.
+4. The pen writes the other word.
 
 Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. To change the words, edit `WORDS` in `LivingBackground.kt`.
 
@@ -85,7 +87,30 @@ Both words have the same letter size and star spacing, and sit in the empty band
 
 - The sky gradient and background stars are rendered once a minute into a half-resolution bitmap.
 - All glows come from one pre-rendered sprite, and the scene sits on its own render layer.
-- It animates at 30 fps only while Home is visible. It pauses when the app drawer or Expenses covers it, and when the screen is off.
+- It animates at 30 fps, and keeps moving while you swipe between pages so it never stalls and jumps. It pauses under the app drawer, when another app is open, and when the screen is off.
+
+## AI Today
+
+`feed/FeedRepository.kt`, `ui/FeedScreen.kt` — the page to the right of Home.
+
+**News tab:** the last 4 days, newest first.
+
+| Source | Feed |
+|---|---|
+| OpenAI, Google DeepMind, Google AI | Official blog RSS. Marked with an orange dot as announcements |
+| TechCrunch AI, The Verge AI | Category RSS |
+| Hacker News | AI stories from the last 3 days with 150+ points (Algolia search API). 400+ points also get the dot |
+
+Hacker News stories are kept only when the title is about AI, matched by keywords (AI, LLM, Claude, OpenAI, agents, Nvidia, …). Duplicate headlines across sources are shown once.
+
+**Tutorials tab:** Medium stories from the last 10 days tagged `#llm`, `#ai-agents`, `#claude`, `#prompt-engineering` and `#generative-ai-tools`.
+
+- Titles that look hands-on ("How to…", "Step by step", "Guide", "Tutorial", "Tips", "Explained", …) are tagged **GUIDE** and listed first; the rest follow under *More from Medium*.
+- Tapping a story opens it in the **Medium app**, where you're signed in, so member-only stories are readable. If Medium isn't installed, it opens in the browser.
+- **Your Medium** opens the app itself for your personal home feed, lists and saved stories. Medium offers no public API for a signed-in feed, so the page can't show it directly.
+- To follow other topics, edit `MEDIUM_TAGS` in `FeedRepository.kt`.
+
+**Refreshing:** the page refreshes when you swipe to it if the last fetch is over 30 minutes old, and the refresh button forces it. Results are cached, so the page fills instantly even offline. Every source is fetched in parallel, and one that fails doesn't block the rest.
 
 ## Expenses
 
@@ -225,7 +250,8 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 | p90 / p99 frame | 26 / 57 ms | **11 / 22 ms** |
 | Memory (PSS) | 156 MB | **109 MB** |
 
-- **Home idle with the star animation running:** 1.9% janky frames, p90 14 ms, about 20% of one CPU core.
+- **Home idle with the star animation running:** 1.2–1.9% janky frames, p90 12–14 ms, about 20% of one CPU core.
+- **Swiping between Expenses, Home and AI Today, with the sky animating:** 0.6% janky frames, p90 12 ms.
 - **Pressing Home again** triggers no reload. Expenses reload only when the SMS inbox signature changes.
 
 ```bash
@@ -277,6 +303,7 @@ adb shell am start -n app.sakin.launcher/.MainActivity --ez bench_gemma true
 - **Outgoing requests**, with no identifiers:
   - `api.open-meteo.com` and `air-quality-api.open-meteo.com`, for weather and dust at fixed Cairo coordinates.
   - `open.er-api.com`, for the USD rate.
+  - The AI Today sources: `openai.com`, `deepmind.google`, `blog.google`, `techcrunch.com`, `theverge.com`, `hn.algolia.com` and `medium.com`. These are plain public feed requests with no account or identifiers.
 - **Kept out of the repo:** personal data, sample messages, account numbers, the model and keystores (see `.gitignore`).
 
 ## Known limitations
@@ -291,13 +318,15 @@ adb shell am start -n app.sakin.launcher/.MainActivity --ez bench_gemma true
 
 ```
 app/src/main/java/app/sakin/launcher/
-├── MainActivity.kt            pager (Expenses | Home), background, dev hooks
+├── MainActivity.kt            pager (Expenses | Home | AI Today), background, dev hooks
 ├── LauncherViewModel.kt       state, reload-on-change, AI run
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
 ├── ambient/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
 │   └── LivingBackground.kt    star sky, solar system, "Topia" / "Asia"
 ├── apps/                      installed apps, usage ranking
+├── feed/
+│   └── FeedRepository.kt      AI news + Medium RSS, HN, parsing, cache
 ├── expenses/
 │   ├── SmsParser.kt           bank SMS → transactions (Arabic + English)
 │   ├── ExpenseRepository.kt   load, dedupe, internal transfers, FX
@@ -305,6 +334,6 @@ app/src/main/java/app/sakin/launcher/
 │   ├── Categorizer.kt         rules + AI cache
 │   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
 │   └── TxnNotifier.kt         new-transaction notification
-└── ui/                        Home, Claude card, drawer, Expenses, editor
+└── ui/                        Home, Claude card, drawer, Expenses, AI Today, editor
 tools/measure.sh               startup / jank / memory measurement
 ```
