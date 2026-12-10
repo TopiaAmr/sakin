@@ -22,13 +22,14 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 8. [Quick actions](#quick-actions)
 9. [Search](#search)
 10. [Light and dark](#light-and-dark)
-11. [On-device AI (Gemma)](#on-device-ai-gemma)
-12. [Build, install, set as Home](#build-install-set-as-home)
-13. [Release build and performance](#release-build-and-performance)
-14. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-15. [Privacy](#privacy)
-16. [Known limitations](#known-limitations)
-17. [Project layout](#project-layout)
+11. [Settings](#settings)
+12. [On-device AI (Gemma)](#on-device-ai-gemma)
+13. [Build, install, set as Home](#build-install-set-as-home)
+14. [Release build and performance](#release-build-and-performance)
+15. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
+16. [Privacy](#privacy)
+17. [Known limitations](#known-limitations)
+18. [Project layout](#project-layout)
 
 ---
 
@@ -40,6 +41,7 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 | **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. The bookmark button saves what you typed to the Inbox (see Capture below). |
 | **For now** | Hidden by default (double-tap empty Home space to show). Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
 | **Dock** | The bar always shows the round **Capture** slot. With apps shown it also holds Phone, WhatsApp, Maps and Camera, Capture at the right end; hidden (the default), the bar shrinks to a small centred pill around Capture. Find apps with Search (swipe down) or the drawer (swipe up). |
+| **Settings** | **Long-press empty Home space** for a small menu (Settings, Animation, Show/Hide apps), or search "settings" / "sakin" / "إعدادات". See [Settings](#settings). |
 | **Search** | **Swipe down on Home** for a Spotlight-style panel: apps, contacts, Notes and Tasks, phone settings, Maps, a calculator and conversions, then Google and Ask Claude. The system's own swipe from the top edge still opens notifications. See [Search](#search). |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Pages** | Four pages, left to right: **Expenses \| Inbox \| Home \| AI Today**. Home is the start page. |
@@ -334,11 +336,40 @@ Results come in groups. The single best match across all of them is the **Top hi
 - The status and navigation bar icons turn dark over light pages and the app drawer, and stay light on Home.
 - In code, colours are read as `Sakin.ink`, `Sakin.glass`, ... from the palette in force; use `Sakin.control` for anything nested inside a card and `Sakin.accent` (not `Sakin.claude`) for terracotta text.
 
+## Settings
+
+`ui/settings/`, `settings/SakinSettings.kt` — long-press empty Home space (not the clock, a card or the dock; a light tick) and pick **Settings**, or **Animation** to land on that section. Searching `settings`, `sakin` or `إعدادات` shows a **Sakin settings** result. **Back** closes it. The page is opaque, follows Light and Dark, and every switch toggles from anywhere on its row.
+
+Everything is stored in the `settings` preferences and read through `SakinSettings` (typed values plus a `StateFlow`, so screens update live). Defaults are how Sakin behaved before Settings existed.
+
+| Section | Controls |
+|---|---|
+| **Home** | Show apps on Home (`home_apps_visible`); Show Quick actions; Quick actions labels (a caption under each icon); Show Next meeting; Show Today; Living background (`living_bg`, off shows the wallpaper) |
+| **Animation** | The sky style and the words it writes (`sky_style`, `sky_words`; read by `ambient/`) |
+| **Capture & Tasks** | Reminders (off: no alarms are scheduled, existing ones are cancelled, nothing rings; on: they are set again); exact-alarm and notification status |
+| **Voice & AI** | The Gemma model card (below); Use GPU (`force_cpu`; turning it on also clears an earlier GPU failure); Voice capture (off hides the mic buttons and the Capture button's hold-to-record); AI categorisation for Expenses |
+| **Search** | Contacts in Search (off hides them even when allowed) and its permission state; the Maps row; Clear recent searches |
+| **Next meeting** | The same switch as Home, plus calendar access |
+| **Expenses** | The Expenses page (off removes it from the pager and stops reading SMS); Transaction notifications |
+| **AI Today** | The AI Today page (off removes it and its feed downloads) |
+| **Appearance** | Theme: System, Light or Dark, for every screen including the Capture pop-up |
+| **Gestures** | What each gesture does; **Show hints again** |
+| **Privacy** | One line per permission (SMS, Contacts, Calendar, Microphone, Notifications) opening Sakin's page in the phone's settings; what leaves the phone |
+| **About** | Version, model file and size |
+
+**Pages.** The pager is built from `Pages.visible(expenses, aiToday)`: Inbox and Home are always there, so indices are computed, never fixed.
+
+**The model card.** Not installed: **Download Gemma 4 E2B (2.6 GB)** asks first (it says so when you are on mobile data). Downloading shows % and MB with **Pause** and **Cancel**; then *Checking the file*; then the file name and size with **Delete model**. Expenses' On-device AI card and Voice capture's "no model" message link here.
+
+- **How it downloads.** A WorkManager worker running as a `dataSync` foreground service (not `DownloadManager`, which has no public pause or resume). It survives leaving Settings, the screen turning off and a process restart, waits for a network, and resumes with an HTTP `Range` request from `gemma-4-E2B-it.litertlm.part` in the app's external files folder.
+- **Checks.** At least ~2.7 GB free before it starts; the SHA-256 is verified after the last byte and a mismatch deletes the file; only then is `.part` renamed to `.litertlm`, so the engine never sees a half file. The engine lists the folder each time, so it picks the model up with no restart.
+- **Source.** `huggingface.co/litert-community/gemma-4-E2B-it-litert-lm` (https only, redirects to its CDN followed). Nothing personal is sent.
+
 ## On-device AI (Gemma)
 
 `expenses/GemmaEngine.kt` uses **LiteRT-LM 0.20.1** with any `*.litertlm` model placed in the app's external files directory. It was tested with **Gemma 4 E2B-it**.
 
-**Installing the model.** It is not in the repo; models are git-ignored:
+**Installing the model.** It is not in the repo. The main path is **Settings → Voice & AI → Download Gemma 4 E2B** (see [Settings](#settings)). To use a different `*.litertlm`, or with no network on the phone, push it by hand instead (models are git-ignored):
 
 ```bash
 adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/app.sakin.launcher/files/
@@ -346,7 +377,7 @@ adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/app.sakin.launcher/files/
 
 **How it runs:**
 
-- **GPU first, CPU fallback.** If the GPU fails once, the pref `gpu_failed` is set and the CPU is used from then on.
+- **GPU first, CPU fallback.** If the GPU fails once, the pref `gpu_failed` is set and the CPU is used from then on. **Use GPU** in Settings sets `force_cpu` (and turning it on clears the failure flags).
 - The manifest declares `libOpenCL.so` and `libvndksupport.so` as `uses-native-library` entries, which the GPU backend needs.
 - **Strict by design.** Every merchant is asked twice, with the category list in normal order and then reversed. An answer is accepted only when both runs agree at ≥ 80% confidence; otherwise it stays Uncategorized.
 - The engine is closed after each run to free memory.
@@ -493,6 +524,7 @@ Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. Wi
 - **Outgoing requests**, with no identifiers:
   - `api.open-meteo.com` and `air-quality-api.open-meteo.com`, for weather and dust at fixed Cairo coordinates.
   - `open.er-api.com`, for the USD rate.
+  - `huggingface.co` (and its CDN), only if you tap **Download** for the Gemma model; no identifiers are sent.
   - The AI Today sources: `openai.com`, `deepmind.google`, `blog.google`, `techcrunch.com`, `theverge.com`, `hn.algolia.com` and `medium.com`. These are plain public feed requests with no account or identifiers.
 - **Kept out of the repo:** personal data, sample messages, account numbers, the model and keystores (see `.gitignore`).
 
@@ -513,6 +545,8 @@ app/src/main/java/app/sakin/launcher/
 ├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), dev hooks
 ├── CaptureActivity.kt         Capture pop-up (text, mic, Save, Ask Claude)
 ├── LauncherViewModel.kt       state, reload-on-change, AI run
+├── settings/                  SakinSettings (typed prefs + StateFlow), page list, model download (WorkManager worker,
+│                              state reducer, SHA-256 helper)
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
 ├── ambient/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
@@ -549,6 +583,7 @@ app/src/main/java/app/sakin/launcher/
 │   ├── Categorizer.kt         rules + AI cache
 │   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
 │   └── TxnNotifier.kt         new-transaction notification
+├── ui/settings/               Settings screen, Gemma model card, Home long-press menu, Animation section
 └── ui/                        Home, Claude card, drawer, Inbox, voice preview, Next meeting line,
                                Quick actions row, Search panel, Expenses, AI Today, editor, Theme (light and dark palettes)
 tools/measure.sh               startup / jank / memory measurement

@@ -30,7 +30,7 @@ object ItemMaintenance {
         val store = ItemStore.get(context)
         runCatching { store.cleanup() }
         runCatching { store.all().forEach { Reminders.sync(context, it) } }
-        runCatching {
+        if (Reminders.enabled(context)) runCatching {
             store.missedReminders(System.currentTimeMillis()).forEach { Reminders.show(context, it); store.markNotified(it.id) }
         }
         runCatching { ensureDailyAlarm(context) }

@@ -121,7 +121,7 @@ fun InboxScreen(
 
     // Timed reminders ring best with exact alarms, which the owner has to allow in Settings.
     val needsExact = remember(items, resumeTick) {
-        items.any { it.isTask && !it.isDone && (it.dueAt ?: 0L) > System.currentTimeMillis() } && !Reminders.canScheduleExact(context)
+        Reminders.enabled(context) && items.any { it.isTask && !it.isDone && (it.dueAt ?: 0L) > System.currentTimeMillis() } && !Reminders.canScheduleExact(context)
     }
 
     Box(modifier.fillMaxSize().background(Sakin.page)) {

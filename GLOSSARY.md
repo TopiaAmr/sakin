@@ -55,3 +55,13 @@ _Avoid_: Agenda, due list
 **Done**:
 A completed Task; kept 30 days, then deleted.
 _Avoid_: Archive, completed, closed
+
+## Settings
+
+**Settings**:
+Sakin's own page of switches, opened by long-pressing empty Home space or from Search; it changes how Home, Capture, Search and the pages behave.
+_Avoid_: Preferences, options, config
+
+**Gemma model**:
+The on-device AI file (`*.litertlm`) that Voice capture and Expenses use; downloaded from Settings or pushed by hand.
+_Avoid_: AI file, LLM

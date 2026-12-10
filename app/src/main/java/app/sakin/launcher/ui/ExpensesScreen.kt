@@ -32,6 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import app.sakin.launcher.settings.SakinSettings
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +74,8 @@ fun ExpensesScreen(
     /** Set by the host (Quick action "Add expense") to open the add form; [onOpenAddHandled] clears it. */
     openAdd: Boolean = false,
     onOpenAddHandled: () -> Unit = {},
+    /** "Download the model in Settings →": opens Settings at Voice & AI. */
+    onOpenSettings: () -> Unit = {},
 ) {
     var monthOffset by remember { mutableIntStateOf(0) }
     var onlyUncategorized by remember { mutableStateOf(false) }
@@ -151,7 +156,7 @@ fun ExpensesScreen(
                 }
             }
 
-            item { AiCard(state, onRunAi); Spacer(Modifier.height(12.dp)) }
+            item { AiCard(state, onRunAi, onOpenSettings); Spacer(Modifier.height(12.dp)) }
 
             if (uncategorized.isNotEmpty() || onlyUncategorized) {
                 item {
@@ -276,7 +281,8 @@ private fun MonthStrip(months: List<Pair<Double, Double>>, selected: Int, onSele
 }
 
 @Composable
-private fun AiCard(state: ExpenseState, onRunAi: () -> Unit) {
+private fun AiCard(state: ExpenseState, onRunAi: () -> Unit, onOpenSettings: () -> Unit) {
+    val aiOn by SakinSettings.get(LocalContext.current).state.collectAsState()
     Column(Modifier.fillMaxWidth().glass().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = Sakin.accent, modifier = Modifier.width(18.dp))
@@ -294,9 +300,20 @@ private fun AiCard(state: ExpenseState, onRunAi: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(), color = Sakin.accent, trackColor = Sakin.control,
                 )
             }
-            !state.modelInstalled -> Text(
-                "Rules sort the obvious ones; the rest wait for you. Add a Gemma model to let it read Arabic messages and suggest categories — it only files what it's confident about.",
-                style = Type.small)
+            !state.modelInstalled -> {
+                Text(
+                    "Rules sort the obvious ones; the rest wait for you. Add a Gemma model to let it read Arabic messages and suggest categories — it only files what it's confident about.",
+                    style = Type.small)
+                Spacer(Modifier.height(10.dp))
+                Text("Download the model in Settings →", style = Type.body.copy(color = Sakin.accent, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenSettings).padding(vertical = 4.dp))
+            }
+            !aiOn.aiCategorisation -> {
+                Text("AI categorisation is off. Rules and your own choices still sort transactions.", style = Type.small)
+                Spacer(Modifier.height(10.dp))
+                Text("Change in Settings →", style = Type.body.copy(color = Sakin.accent, fontWeight = FontWeight.Medium),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenSettings).padding(vertical = 4.dp))
+            }
             state.pendingAi > 0 -> {
                 Text("${state.pendingAi} messages and merchants it hasn't looked at yet.", style = Type.small)
                 Spacer(Modifier.height(10.dp))

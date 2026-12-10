@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.sakin.launcher.expenses.GemmaEngine
+import app.sakin.launcher.settings.SakinSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,8 @@ sealed interface VoiceState {
     /** "Listening…" while the model loads, then "Writing it down…" while it works. */
     data class Processing(val stage: String) : VoiceState
     data class Preview(val items: List<VoiceItem>) : VoiceState
-    data class Failed(val message: String) : VoiceState
+    /** [needsModel]: the Gemma model isn't on the phone, so the panel offers "Download the model in Settings →". */
+    data class Failed(val message: String, val needsModel: Boolean = false) : VoiceState
 }
 
 /**
@@ -85,11 +87,12 @@ class VoiceCapture(context: Context, private val scope: CoroutineScope) {
      */
     fun begin(autoSave: Boolean = true) {
         if (state is VoiceState.Recording || state is VoiceState.Processing || state is VoiceState.Preview) return
+        if (!SakinSettings.get(app).value.voiceCapture) return // Settings > Voice & AI > Voice capture is off
         this.autoSave = autoSave
         committed = false
         scope.launch {
             if (!gemma.hasModel()) {
-                state = VoiceState.Failed(NO_MODEL)
+                state = VoiceState.Failed(NO_MODEL, needsModel = true)
                 return@launch
             }
             if (state is VoiceState.Recording || state is VoiceState.Processing || state is VoiceState.Preview) return@launch
@@ -145,7 +148,7 @@ class VoiceCapture(context: Context, private val scope: CoroutineScope) {
                 rec.file.delete(); throw c
             } catch (_: NoModelException) {
                 rec.file.delete()
-                state = VoiceState.Failed(NO_MODEL)
+                state = VoiceState.Failed(NO_MODEL, needsModel = true)
             } catch (_: Throwable) {
                 rec.file.delete()
                 state = VoiceState.Failed("I couldn't turn that into Items. Please try again.")

@@ -76,6 +76,7 @@ class CaptureActivity : ComponentActivity() {
     private var voiceManual = false
 
     private fun requestVoice(i: Intent) {
+        if (!app.sakin.launcher.settings.SakinSettings.get(this).value.voiceCapture) return // Voice capture is off in Settings
         voiceManual = i.action == TileService.ACTION_QS_TILE_PREFERENCES
         voiceRequests.intValue++
     }

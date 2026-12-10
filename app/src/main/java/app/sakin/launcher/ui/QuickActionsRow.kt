@@ -42,6 +42,11 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
+import app.sakin.launcher.settings.SakinSettings
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +91,10 @@ fun QuickActionsRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var actions by remember { mutableStateOf(QuickActions.load(context)) }
+    val settings by SakinSettings.get(context).state.collectAsState()
+    var saved by remember { mutableStateOf(QuickActions.load(context)) }
+    // "Add expense" has nothing to open while the Expenses page is off.
+    val actions = saved.filter { it != QuickAction.ADD_EXPENSE || settings.expensesPage }
     var editing by remember { mutableStateOf(false) }
     var qrResult by remember { mutableStateOf<String?>(null) }
     var torchOn by remember { mutableStateOf(QuickActions.torchOn) }
@@ -111,6 +119,7 @@ fun QuickActionsRow(
             modifier = Modifier.padding(vertical = 14.dp))
         actions.forEach { a ->
             val lit = a == QuickAction.FLASHLIGHT && torchOn
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // Each circle is Home glass: frosted light with dark icons in the light theme.
             OnGlass {
                 Box(
@@ -124,12 +133,18 @@ fun QuickActionsRow(
                     contentAlignment = Alignment.Center
                 ) { Icon(a.icon(torchOn), a.label, tint = if (lit) Sakin.onClaude else Sakin.ink, modifier = Modifier.size(22.dp)) }
             }
+            // Settings > Home > Quick actions labels: a small caption under the icon, on the sky.
+            if (settings.quickActionLabels) Text(
+                a.short, style = Type.small.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).widthIn(max = 64.dp).clearAndSetSemantics { },
+            )
+            }
         }
     }
 
     if (editing) QuickActionsEditor(
-        selected = actions,
-        onChange = { actions = it; QuickActions.save(context, it) },
+        selected = saved,
+        onChange = { saved = it; QuickActions.save(context, it) },
         onDone = { editing = false },
     )
     qrResult?.let { text ->
@@ -216,7 +231,7 @@ private fun QuickActionsEditor(selected: List<QuickAction>, onChange: (List<Quic
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(a.label, style = Type.body.copy(color = if (enabled || on) Sakin.ink else Sakin.inkFaint))
-                    if (!ok) Text("Not available on this phone", style = Type.small.copy(color = Sakin.inkFaint))
+                    if (!ok) Text(if (a == QuickAction.ADD_EXPENSE) "The Expenses page is off in Settings" else "Not available on this phone", style = Type.small.copy(color = Sakin.inkFaint))
                 }
                 Box(
                     Modifier.size(24.dp).clip(CircleShape).background(if (on) Sakin.claudeButton else Sakin.control),

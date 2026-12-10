@@ -14,6 +14,7 @@ import android.os.Build
 import android.provider.Settings
 import app.sakin.launcher.MainActivity
 import app.sakin.launcher.R
+import app.sakin.launcher.settings.SakinSettings
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -46,6 +47,7 @@ object Reminders {
 
     /** Opens the exact-alarm screen, but only the first time and only if exact alarms are not allowed yet. */
     fun askForExactAlarmsOnce(context: Context) {
+        if (!enabled(context)) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (canScheduleExact(context) || prefs.getBoolean(KEY_EXACT_ASKED, false)) return
         prefs.edit().putBoolean(KEY_EXACT_ASKED, true).apply()
@@ -68,13 +70,22 @@ object Reminders {
 
     /** Android 13+ asks for notification permission at runtime; Tasks with a time need it. */
     fun needsNotificationPermission(context: Context) =
-        Build.VERSION.SDK_INT >= 33 &&
+        enabled(context) && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
+    /** Settings > Capture & Tasks > Reminders. Off: nothing is scheduled, nothing rings; the Tasks and their times stay. */
+    fun enabled(context: Context) = SakinSettings.get(context).value.reminders
+
+    /** The Reminders switch changed: cancel every alarm (off) or put them all back (on). */
+    fun onEnabledChanged(context: Context) {
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch { runCatching { ItemStore.get(app).all().forEach { sync(app, it) } } }
+    }
 
     /** Makes the alarm match the Item: scheduled for an open Task with a future time, cancelled otherwise. */
     fun sync(context: Context, item: Item) {
         val due = item.dueAt
-        if (item.kind == ItemKind.TASK && item.doneAt == null && due != null && due > System.currentTimeMillis()) {
+        if (enabled(context) && item.kind == ItemKind.TASK && item.doneAt == null && due != null && due > System.currentTimeMillis()) {
             schedule(context, item.id, due)
         } else cancel(context, item.id)
         // The notification of a finished, deleted or moved Task should not linger.
@@ -126,6 +137,7 @@ object Reminders {
     }
 
     fun show(context: Context, item: Item) {
+        if (!enabled(context)) return
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context, 0,
@@ -167,7 +179,7 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 val store = ItemStore.get(app)
                 when (action) {
-                    Reminders.ACTION_FIRE -> store.get(id)?.takeIf { it.kind == ItemKind.TASK && it.doneAt == null }?.let {
+                    Reminders.ACTION_FIRE -> store.get(id)?.takeIf { Reminders.enabled(app) && it.kind == ItemKind.TASK && it.doneAt == null }?.let {
                         Reminders.show(app, it); store.markNotified(id)
                     }
                     Reminders.ACTION_DONE -> store.setDone(id, true)

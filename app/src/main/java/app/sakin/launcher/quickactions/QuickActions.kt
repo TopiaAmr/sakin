@@ -16,20 +16,22 @@ import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import com.google.mlkit.common.MlKitException
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
+import app.sakin.launcher.settings.SakinSettings
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /** One-tap Quick actions on Home. The owner picks up to [MAX] of these (long-press the row). */
-enum class QuickAction(val id: String, val label: String) {
-    SCAN_QR("scan_qr", "Scan QR"),
-    POMODORO("pomodoro", "Pomodoro 25 min"),
-    CLIPBOARD_CLAUDE("clipboard_claude", "Clipboard → Claude"),
-    ADD_EXPENSE("add_expense", "Add expense"),
-    TEAMS("teams", "Teams call / meeting"),
-    FLASHLIGHT("flashlight", "Flashlight"),
-    HOTSPOT("hotspot", "Hotspot"),
-    OUTLOOK_EMAIL("outlook_email", "New Outlook email");
+/** [short] is the one-word caption under the icon when Settings > Home > Quick actions labels is on. */
+enum class QuickAction(val id: String, val label: String, val short: String) {
+    SCAN_QR("scan_qr", "Scan QR", "Scan"),
+    POMODORO("pomodoro", "Pomodoro 25 min", "Pomodoro"),
+    CLIPBOARD_CLAUDE("clipboard_claude", "Clipboard → Claude", "Clipboard"),
+    ADD_EXPENSE("add_expense", "Add expense", "Expense"),
+    TEAMS("teams", "Teams call / meeting", "Teams"),
+    FLASHLIGHT("flashlight", "Flashlight", "Flashlight"),
+    HOTSPOT("hotspot", "Hotspot", "Hotspot"),
+    OUTLOOK_EMAIL("outlook_email", "New Outlook email", "Email");
 
     companion object {
         const val MAX = 5
@@ -71,6 +73,7 @@ object QuickActions {
         QuickAction.OUTLOOK_EMAIL -> context.packageManager.getLaunchIntentForPackage(OUTLOOK_PACKAGE) != null ||
             context.packageManager.resolveActivity(mailIntent(), 0) != null
         QuickAction.FLASHLIGHT -> context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) && torchId != null
+        QuickAction.ADD_EXPENSE -> SakinSettings.get(context).value.expensesPage // the Expenses page can be switched off
         else -> true
     }
 

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.provider.Telephony
 import app.sakin.launcher.QuickCategorizeActivity
 import app.sakin.launcher.R
+import app.sakin.launcher.settings.SakinSettings
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -18,6 +19,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (parts.isEmpty()) return
+        if (!SakinSettings.get(context).value.transactionNotifications) return
         val sender = parts.first().displayOriginatingAddress ?: return
         val body = parts.joinToString("") { it.displayMessageBody.orEmpty() }
         val sms = Sms(0, sender, body, System.currentTimeMillis())
@@ -73,7 +75,11 @@ object TxnNotifier {
         }
     }
 
+    /** Settings > Expenses > Transaction notifications. */
+    private fun allowed(context: Context) = SakinSettings.get(context).value.transactionNotifications
+
     fun notifyParsed(context: Context, txn: Txn, suggestion: String?) {
+        if (!allowed(context)) return
         ensureChannel(context)
         val defaultStatus = txn.defaultStatus()
         val sign = if (txn.direction == Direction.IN) "+" else "−"
@@ -105,6 +111,7 @@ object TxnNotifier {
     }
 
     fun notifyUnparsed(context: Context, sms: Sms) {
+        if (!allowed(context)) return
         ensureChannel(context)
         val key = txnKey(sms.sender, sms.body)
         val open = Intent(context, QuickCategorizeActivity::class.java).apply {

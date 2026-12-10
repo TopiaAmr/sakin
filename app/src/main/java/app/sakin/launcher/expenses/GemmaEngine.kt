@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import app.sakin.launcher.settings.SettingsKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,7 +48,8 @@ class GemmaEngine(private val context: Context) {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         // A GPU failure with the audio encoder must not push text-only Expenses onto the CPU, so the flags are separate.
         val failKey = if (audio) "gpu_audio_failed" else "gpu_failed"
-        val order = if (prefs.getBoolean(failKey, false)) listOf("cpu") else listOf("gpu", "cpu")
+        // Settings > Voice & AI > "Use GPU" off writes force_cpu; a GPU failure sets failKey (turning "Use GPU" on clears it).
+        val order = if (prefs.getBoolean(SettingsKeys.FORCE_CPU, false) || prefs.getBoolean(failKey, false)) listOf("cpu") else listOf("gpu", "cpu")
         var last: Throwable? = null
         for (name in order) {
             val e = Engine(

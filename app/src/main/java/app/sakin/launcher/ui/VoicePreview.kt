@@ -48,6 +48,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import app.sakin.launcher.MainActivity
+import app.sakin.launcher.settings.SakinSettings
+import app.sakin.launcher.settings.SettingsSection
+import androidx.compose.runtime.collectAsState
 import app.sakin.launcher.items.ItemKind
 import app.sakin.launcher.items.ItemSource
 import app.sakin.launcher.items.NewItem
@@ -63,6 +67,9 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun VoiceMicButton(voice: VoiceCapture, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 40.dp) {
+    // Settings > Voice & AI > Voice capture off: no mic button at all.
+    val on by SakinSettings.get(LocalContext.current).state.collectAsState()
+    if (!on.voiceCapture) return
     val recording = voice.state is VoiceState.Recording
     Box(
         modifier.size(size).clip(CircleShape).background(if (recording) Sakin.recordRed else Sakin.control)
@@ -115,8 +122,13 @@ fun VoicePanel(voice: VoiceCapture, onSave: (List<NewItem>) -> Unit, modifier: M
         }
         is VoiceState.Preview -> VoicePreview(s.items, autoSave = voice.autoSave, leftTick = voice.leftTick, onSave = onSave, onDiscard = { voice.discard() }, modifier = modifier)
         is VoiceState.Failed -> Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            val context = LocalContext.current
             Text(s.message, style = Type.body)
             Spacer(Modifier.height(10.dp))
+            if (s.needsModel) TextButton("Download the model in Settings →", accent = true) {
+                runCatching { context.startActivity(MainActivity.settingsIntent(context, SettingsSection.VOICE_AI)) }
+                voice.cancel()
+            }
             TextButton("OK") { voice.cancel() }
         }
     }
