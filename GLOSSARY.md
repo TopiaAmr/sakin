@@ -38,6 +38,10 @@ _Avoid_: Shortcut, widget, button
 The soonest calendar event in the next 12 hours, shown under the date, with Join when it has a meeting link.
 _Avoid_: Upcoming event, agenda
 
+**Search**:
+The panel that opens when you swipe down on Home: one field that finds apps, contacts, Items, phone settings and answers, and falls back to the web or Claude. Its best single match is the **Top hit**.
+_Avoid_: Spotlight (that is Apple's name), search bar, finder
+
 ## Lists
 
 **Inbox**:

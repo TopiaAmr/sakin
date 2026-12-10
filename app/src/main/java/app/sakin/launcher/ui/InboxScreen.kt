@@ -92,6 +92,9 @@ fun InboxScreen(
     onUndo: () -> Unit,
     onEdit: (id: Long, kind: ItemKind, text: String, dueAt: Long?) -> Unit,
     modifier: Modifier = Modifier,
+    /** An Item the Search panel asked to open: its editor shows as soon as the Item is in [items]. */
+    openItemId: Long? = null,
+    onOpenItemHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -99,6 +102,12 @@ fun InboxScreen(
     var editing by remember { mutableStateOf<Item?>(null) }
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeTick++ }
+    LaunchedEffect(openItemId, items) {
+        if (openItemId != null) {
+            items.firstOrNull { it.id == openItemId }?.let { editing = it }
+            onOpenItemHandled()
+        }
+    }
 
     val q = query.trim()
     val shown = remember(items, q) { if (q.isEmpty()) items else items.filter { it.text.contains(q, ignoreCase = true) } }

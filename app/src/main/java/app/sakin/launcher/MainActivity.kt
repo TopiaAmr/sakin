@@ -1,7 +1,6 @@
 package app.sakin.launcher
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
@@ -49,6 +48,7 @@ import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.ui.HomeScreen
 import app.sakin.launcher.ui.InboxScreen
 import app.sakin.launcher.ui.SakinTheme
+import app.sakin.launcher.ui.SpotlightPanel
 import app.sakin.launcher.ui.SystemBarIcons
 import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.launch
@@ -164,6 +164,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val undo by itemsVm.undo.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
     var drawerOpen by remember { mutableStateOf(false) }
+    // The Search panel (swipe down on Home), and the Item it asks the Inbox to open.
+    var searchOpen by remember { mutableStateOf(false) }
+    var openItemId by remember { mutableStateOf<Long?>(null) }
     // Quick action "Add expense": set until the Expenses page has opened its add form.
     var openAddExpense by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -176,6 +179,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     LaunchedEffect(Unit) {
         vm.goHome.collect {
             drawerOpen = false
+            searchOpen = false
             focus.clearFocus()
             pager.animateScrollToPage(PAGE_HOME)
         }
@@ -183,6 +187,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     LaunchedEffect(Unit) {
         itemsVm.showInbox.collect {
             drawerOpen = false
+            searchOpen = false
             pager.animateScrollToPage(PAGE_INBOX)
         }
     }
@@ -197,7 +202,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     BackHandler(enabled = drawerOpen || pager.currentPage != PAGE_HOME) {
         if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(PAGE_HOME) }
     }
-    LaunchedEffect(drawerOpen) { if (!drawerOpen) focus.clearFocus() }
+    LaunchedEffect(drawerOpen, searchOpen) { if (!drawerOpen && !searchOpen) focus.clearFocus() }
 
     // Living background: on by default; long-press the clock to switch to the system wallpaper.
     val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
@@ -214,7 +219,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     // In the light theme the other pages are opaque, so it also rests while the pager has settled on one of them; any drag
     // resumes it at once, and it is clock-driven, so it picks up where the clock is rather than where it stopped.
     val coveredByPage = !isSystemInDarkTheme() && pager.settledPage != PAGE_HOME && !pager.isScrollInProgress
-    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !coveredByPage)
+    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !searchOpen && !coveredByPage)
 
     Box(
         Modifier.fillMaxSize().background(
@@ -244,6 +249,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     undo = undo,
                     onUndo = itemsVm::undoDelete,
                     onEdit = itemsVm::edit,
+                    openItemId = openItemId,
+                    onOpenItemHandled = { openItemId = null },
                 )
                 PAGE_FEED -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == PAGE_FEED)
                 else -> HomeScreen(
@@ -270,7 +277,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                             onDragStart = { total = 0f },
                             onDragEnd = {
                                 if (total < -120) drawerOpen = true
-                                else if (total > 120) expandNotifications(context)
+                                else if (total > 120) searchOpen = true
                             },
                         ) { _, dy -> total += dy }
                     }
@@ -290,13 +297,26 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                 onClose = { drawerOpen = false },
             )
         }
+
+        AnimatedVisibility(
+            visible = searchOpen,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(220)) { -it / 12 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 12 },
+        ) {
+            SpotlightPanel(
+                apps = home.apps,
+                frequent = home.smart,
+                claude = home.claude,
+                items = items,
+                repo = vm.appRepo,
+                onClose = { searchOpen = false },
+                onOpenInbox = { id ->
+                    searchOpen = false
+                    // Open the editor once the page has arrived, so the dialog does not appear over Home.
+                    scope.launch { pager.animateScrollToPage(PAGE_INBOX); openItemId = id }
+                },
+            )
+        }
     }
 }
 
-@SuppressLint("WrongConstant")
-private fun expandNotifications(context: android.content.Context) {
-    runCatching {
-        val sbm = context.getSystemService("statusbar")
-        Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sbm)
-    }
-}

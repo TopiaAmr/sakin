@@ -20,14 +20,15 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 6. [Voice capture](#voice-capture)
 7. [Next meeting](#next-meeting)
 8. [Quick actions](#quick-actions)
-9. [Light and dark](#light-and-dark)
-10. [On-device AI (Gemma)](#on-device-ai-gemma)
-11. [Build, install, set as Home](#build-install-set-as-home)
-12. [Release build and performance](#release-build-and-performance)
-13. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-14. [Privacy](#privacy)
-15. [Known limitations](#known-limitations)
-16. [Project layout](#project-layout)
+9. [Search](#search)
+10. [Light and dark](#light-and-dark)
+11. [On-device AI (Gemma)](#on-device-ai-gemma)
+12. [Build, install, set as Home](#build-install-set-as-home)
+13. [Release build and performance](#release-build-and-performance)
+14. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
+15. [Privacy](#privacy)
+16. [Known limitations](#known-limitations)
+17. [Project layout](#project-layout)
 
 ---
 
@@ -39,6 +40,7 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 | **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. The bookmark button saves what you typed to the Inbox (see Capture below). |
 | **For now** | Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
 | **Dock** | Phone, WhatsApp, Maps and Camera, then the round **Capture** slot at the right end. |
+| **Search** | **Swipe down on Home** for a Spotlight-style panel: apps, contacts, Notes and Tasks, phone settings, Maps, a calculator and conversions, then Google and Ask Claude. The system's own swipe from the top edge still opens notifications. See [Search](#search). |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Pages** | Four pages, left to right: **Expenses \| Inbox \| Home \| AI Today**. Home is the start page. |
 | **Expenses** | Two swipes right from Home. A full SMS-based money view; see [Expenses](#expenses). |
@@ -296,6 +298,32 @@ A row of round buttons under the Claude card. **Long-press the row** to open the
 
 The default set is Scan QR, Pomodoro, Clipboard → Claude and Add expense. **The QR scanner module downloads the first time you use it** (Google Play services), so the first scan needs a network connection.
 
+## Search
+
+Swipe down on Home. A search bar floats near the top over a dimmed Home, the keyboard opens at once, and results appear after you stop typing for about 120 ms. **Back**, a swipe up, a tap on the dim area or opening a result closes it and clears the query. It opens from Home only, and it is not a button.
+
+Results come in groups. The single best match across all of them is the **Top hit**, shown large; **Enter / Go** on the keyboard opens it (with no Top hit, it searches Google).
+
+| Group | What it finds |
+|---|---|
+| **Apps** | The same matching as the drawer: prefix, then word start, then contains, then initials, in Latin and Arabic, with apps you open often ranked a little higher. For the best matches it also lists the app's launcher shortcuts (`LauncherApps.getShortcuts`; Sakin is the home app, so Android allows it). |
+| **Contacts** | By name (Arabic and English, normalized) or by phone digits, at most 4. Each row has **Call** (opens the dialer with the number filled in; no `CALL_PHONE` permission, nothing is dialled until you press call), **Message** and **WhatsApp** (`wa.me`, only if WhatsApp is installed). Tap the row for the contact card. |
+| **Answer** | A calculation or conversion; tap to copy the result. It becomes the Top hit. |
+| **Inbox** | Notes and open Tasks whose text matches, at most 3. Tap to open the Inbox page with that Item's editor. |
+| **Settings** | About 28 phone settings by English and Arabic words (Wi-Fi, Bluetooth, Battery, Developer options, NFC, VPN, Sakin's own app info and more), at most 3. Each opens its own screen and falls back to main Settings if that fails. |
+| **Maps** | "Search Maps for ..." (`geo:0,0?q=`), and a **Directions** button when Google Maps is installed. No location permission. |
+| **Web** | Always last: **Search Google** and **Ask Claude**, which hands the text to the Claude app exactly like the Claude card (hidden if Claude is not installed). |
+
+**Calculator.** A hand-written recursive-descent parser, with no script engine: `+ − × ÷ * / ^ %`, parentheses, decimals, and Arabic-Indic digits and separators (`٣×٤`, `١٫٥`). `%` is a percent (`200 * 10%` = 20, `100 + 10%` = 110), or a remainder when a number follows (`10 % 3`). `2(3+1)` multiplies. Division by zero, a missing bracket or anything that is not a number gives no answer. Dates and phone numbers such as `2024-12-10` are not treated as sums.
+
+**Conversions.** `100 usd`, `100 usd to egp`, `egp to usd`; lengths (km, mi, m, ft, cm, in), weights (kg, lb, g, oz) and temperature (c, f), plus a few Arabic words (دولار, جنيه, كيلو, متر). Currency is **USD ↔ EGP only**, at the same rate Expenses shows (`1 USD = 54.07 EGP`, fetched once a day from `open.er-api.com`). The app has no source for EUR, GBP, SAR or AED, so "50 eur in egp" gives no answer rather than a made-up rate.
+
+**Contacts permission.** Until you allow it, one row reads "Show contacts in search (stays on the phone) →". Tap it to be asked for `READ_CONTACTS`; if you chose "don't ask again", it opens Sakin's app settings instead. The ✕ on that row hides it for good. Contacts are read on a background thread, kept in memory for a minute, and never stored or sent anywhere.
+
+**With an empty query** it shows **Suggestions** (your 4 most likely apps, the same list as the drawer's Frequent) and **Recent**: the last 5 results you opened, with a **Clear** link.
+
+**Code.** `search/` holds the logic and `ui/SpotlightPanel.kt` the panel. `SearchEngine` runs a list of `SearchProvider`s in parallel on a background dispatcher, and a newer keystroke cancels the older search. Ranking (`Matching`, `SearchEngine.assemble`), `Calculator`, `Conversions`, the settings table and the recent-list codec are pure Kotlin with JVM tests. To add a source, implement `SearchProvider` and add it to the list in `SpotlightPanel`.
+
 ## Light and dark
 
 `ui/Theme.kt`. Sakin follows the phone's **Light / Dark** setting and switches live, with no restart (the activities handle `uiMode` themselves and Compose recomposes in place).
@@ -360,6 +388,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 |---|---|
 | `RECORD_AUDIO` | Voice capture, only while you are recording |
 | `READ_CALENDAR` | The Next meeting line |
+| `READ_CONTACTS` | Contacts in Search; asked from the Search panel, and never stored or sent |
 | `POST_NOTIFICATIONS` | Task reminders and new-transaction notifications (Android 13+) |
 | `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` | Exact Task reminders |
 | `RECEIVE_BOOT_COMPLETED` | Putting reminders back after a reboot |
@@ -458,6 +487,8 @@ Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. Wi
 - **SMS:** read and parsed on the phone and stored in a local SQLite database. They are never uploaded.
 - **AI:** Gemma runs fully offline. It is given the merchant name and the SMS text, or a Recording, and nothing leaves the phone.
 - **Items, Recordings and calendar data never leave the phone.** Items are in a local SQLite database, Recordings are files in the app's private storage (deleted after 7 days), and the calendar is only read to show the Next meeting line.
+- **Contacts never leave the phone.** Search reads them locally to match what you type, keeps them in memory for a minute, and does not store, log or upload them. Calling, messaging and WhatsApp only open those apps with the number filled in.
+- **Search text** is only sent out if you tap **Search Google** or **Ask Claude**, which hand it to the browser or the Claude app.
 - **Microphone:** used only while you are recording. Audio is processed on the phone.
 - **Outgoing requests**, with no identifiers:
   - `api.open-meteo.com` and `air-quality-api.open-meteo.com`, for weather and dust at fixed Cairo coordinates.
@@ -487,6 +518,8 @@ app/src/main/java/app/sakin/launcher/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
 │   └── LivingBackground.kt    star sky, solar system, "Topia" / "Asia"
 ├── apps/                      installed apps, usage ranking
+├── search/                    Search panel logic: SearchEngine + providers (apps, contacts, inbox, settings, maps,
+│                              web), Calculator, Conversions, Matching, SettingsTable, Recents
 ├── items/
 │   ├── Item.kt                Item, Note / Task
 │   ├── ItemStore.kt           SQLite, Undo, 30-day Done and 7-day Recording cleanup
@@ -517,6 +550,6 @@ app/src/main/java/app/sakin/launcher/
 │   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
 │   └── TxnNotifier.kt         new-transaction notification
 └── ui/                        Home, Claude card, drawer, Inbox, voice preview, Next meeting line,
-                               Quick actions row, Expenses, AI Today, editor, Theme (light and dark palettes)
+                               Quick actions row, Search panel, Expenses, AI Today, editor, Theme (light and dark palettes)
 tools/measure.sh               startup / jank / memory measurement
 ```

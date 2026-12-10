@@ -13,7 +13,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice capture: the microphone, only while the owner is recording. Audio is processed on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Search: matches contacts by name or number, on the phone only (asked for the first time from the Search panel). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Task reminders. USE_EXACT_ALARM is granted automatically on Android 13+ (personal sideloaded app, so the Play
          policy on it does not apply); SCHEDULE_EXACT_ALARM covers older versions and is asked for when a timed Task is
          first saved. Alarms are re-armed after reboot. -->

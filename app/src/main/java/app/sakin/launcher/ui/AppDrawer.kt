@@ -49,18 +49,7 @@ import androidx.compose.ui.unit.dp
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
 import app.sakin.launcher.apps.normalizeForSearch
-
-/** Score how well [key] matches the normalized query: prefix > word-prefix > substring > initials. */
-private fun matchScore(app: AppEntry, q: String): Int {
-    val k = app.searchKey
-    return when {
-        k.startsWith(q) -> 4
-        k.split(' ').any { it.startsWith(q) } -> 3
-        k.contains(q) -> 2
-        k.split(' ').mapNotNull { it.firstOrNull() }.joinToString("").startsWith(q) -> 1
-        else -> 0
-    }
-}
+import app.sakin.launcher.search.Matching
 
 @Composable
 fun AppDrawer(
@@ -77,7 +66,7 @@ fun AppDrawer(
     val q = normalizeForSearch(query.trim())
     val results = remember(q, apps) {
         if (q.isEmpty()) apps
-        else apps.map { it to matchScore(it, q) }.filter { it.second > 0 }
+        else apps.map { it to Matching.tier(it.searchKey, q) }.filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<AppEntry, Int>> { it.second }.thenBy { it.first.label.lowercase() })
             .map { it.first }
     }
