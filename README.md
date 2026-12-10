@@ -1,8 +1,8 @@
 # Sakin — a calm Android launcher
 
-**Sakin** (ساكن, "still, calm") is a personal Android home screen. It has a living star sky that writes **Topia** and **Asia**, a Claude card, apps that come to you by time of day, instant search, and an expense tracker that reads bank SMS and categorizes them with an on-device AI model.
+**Sakin** (ساكن, "still, calm") is a personal Android home screen. It has a living star sky that writes **Topia** and **Asia**, a Claude card, apps that come to you by time of day, instant search, and an expense tracker that reads bank SMS and categorizes them with an on-device AI model. It also captures notes and tasks by typing or by voice, with reminders, a next-meeting line and one-tap quick actions.
 
-Nothing personal leaves the phone. SMS are parsed and categorized on-device. The only network calls are the USD/EGP rate and the weather, and neither carries any personal data.
+Nothing personal leaves the phone. SMS are parsed and categorized on-device, and voice is turned into text on-device too. The only network calls are the USD/EGP rate and the weather, and neither carries any personal data.
 
 - Kotlin, Jetpack Compose, Material 3.
 - minSdk 31, targetSdk 36.
@@ -16,13 +16,17 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device. The
 2. [The living background](#the-living-background)
 3. [AI Today](#ai-today)
 4. [Expenses](#expenses)
-5. [On-device AI (Gemma)](#on-device-ai-gemma)
-6. [Build, install, set as Home](#build-install-set-as-home)
-7. [Release build and performance](#release-build-and-performance)
-8. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-9. [Privacy](#privacy)
-10. [Known limitations](#known-limitations)
-11. [Project layout](#project-layout)
+5. [Capture & Tasks](#capture--tasks)
+6. [Voice capture](#voice-capture)
+7. [Next meeting](#next-meeting)
+8. [Quick actions](#quick-actions)
+9. [On-device AI (Gemma)](#on-device-ai-gemma)
+10. [Build, install, set as Home](#build-install-set-as-home)
+11. [Release build and performance](#release-build-and-performance)
+12. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
+13. [Privacy](#privacy)
+14. [Known limitations](#known-limitations)
+15. [Project layout](#project-layout)
 
 ---
 
@@ -31,13 +35,21 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device. The
 | Area | What it does |
 |---|---|
 | **Home** | Large clock and date with a greeting. Tap the clock to open alarms. **Long-press the clock** to turn the living background on or off. |
-| **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. |
+| **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. The bookmark button saves what you typed to the Inbox (see Capture below). |
 | **For now** | Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
 | **Dock** | Phone, WhatsApp, Maps and Camera. |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
-| **Expenses** | Swipe right from Home. A full SMS-based money view; see [Expenses](#expenses). |
+| **Pages** | Four pages, left to right: **Expenses \| Inbox \| Home \| AI Today**. Home is the start page. |
+| **Expenses** | Two swipes right from Home. A full SMS-based money view; see [Expenses](#expenses). |
+| **Inbox** | One swipe right from Home. Every Item you saved: open Tasks, Notes and a collapsed Done list, with search; see [Capture & Tasks](#capture--tasks). |
 | **AI Today** | Swipe left from Home. The latest AI news and quick Medium tutorials; see [AI Today](#ai-today). |
 | **Capture button** | A round floating button above the Home dock on Home, Inbox and AI Today (hidden on Expenses, under the app drawer and while the keyboard is open). Tap opens the Capture pop-up; long-press starts a Voice capture. |
+| **Capture** | Save what you type as an Item: the **Save** button on the Claude card, or the **Capture** Quick Settings tile. Tap the tile for the text pop-up; **long-press it for a Voice capture**. To add the tile: swipe down twice → pencil (edit) → drag **Capture** into your tiles. See [Capture & Tasks](#capture--tasks). |
+| **Voice capture** | Speak in Egyptian Arabic, English or both; Gemma on the phone turns it into Items you check before saving. See [Voice capture](#voice-capture). |
+| **Tasks & reminders** | A Task with a time rings at that time with **Done** and **Snooze 1h**. Reminders survive a reboot. |
+| **Today** | On Home, under the Next meeting line: up to 3 open Tasks due today or overdue, oldest first. Tap the circle to complete one. Hidden when there are none. |
+| **Next meeting** | One line under the date, `Next · 14:00 Sprint review · in 25 min`, with a **Join** button for Teams, Meet and Zoom. See [Next meeting](#next-meeting). |
+| **Quick actions** | A row of round buttons under the Claude card. Long-press the row to choose them. See [Quick actions](#quick-actions). |
 
 ## The living background
 
@@ -168,6 +180,121 @@ Hacker News stories are kept only when the title is about AI, matched by keyword
 - **+** adds a manual income or expense.
 - When a new transaction SMS arrives, a notification offers one-tap category actions, and a small pop-up (`QuickCategorizeActivity`) lets you file it on the spot.
 
+## Capture & Tasks
+
+`items/`, `CaptureActivity.kt`, `capture/CaptureTileService.kt`, `ui/InboxScreen.kt`, `ui/CaptureConfirm.kt`
+
+**Capture** saves a thought in a second. Everything you save is an **Item**, and an Item is either a Note or a Task.
+
+| Kind | What it is |
+|---|---|
+| **Note** | Something to remember. It can't be completed. Notes are never deleted automatically. |
+| **Task** | Something to do. It can be completed and may have a time. |
+
+**Ways to capture:**
+
+- **Claude card:** type, then tap the bookmark (Save to Inbox) button.
+- **Quick Settings tile:** tap opens the Capture pop-up, a small card over whatever app you are in, with a text field, a mic, **Save** and **Ask Claude**. Long-press starts a Voice capture.
+- **Capture button:** the round button on Home, Inbox and AI Today (see the table above).
+
+Typed text is saved word for word. No AI is involved. The confirmation step guesses Note or Task, and you can switch it with one tap.
+
+**Note or Task.** It is a Task if the text starts with `todo`, `[]` or `- [ ]`, or contains a time. Otherwise it is a Note.
+
+**Times it understands** (English and Egyptian Arabic, with Western or Arabic-Indic digits, so ٥ and 5 are the same):
+
+| English | Arabic |
+|---|---|
+| `tomorrow 10am` | `بكرة الساعة ١٠` |
+| `today 5pm` | `النهاردة ٥` |
+| `at 14:30` | `الساعة ٢:٣٠` |
+| `in 2h`, `in 30 min` | `بعد ساعتين`, `بعد نص ساعة` |
+| `sunday`, `next friday` | `الأحد`, `يوم الجمعة` |
+
+**The rules:**
+
+- **A date with no time is 09:00.** "Tomorrow" alone means tomorrow at 09:00.
+- **A time that has already passed rolls forward** to the next time it happens.
+- **Greetings and a lone "today" or "tonight" are not times.** "Today I learned Kotlin" and "مساء الخير" stay Notes.
+- **Between 00:00 and 03:59, "tomorrow" means later that same morning,** not the day after.
+- The time phrase is highlighted. Tap it to ignore it, or choose to take it out of the text. By default the text stays exactly as typed and the time is stored separately.
+
+**Reminders.**
+
+- A Task with a time rings at that time. The notification has **Done** and **Snooze 1h**. Tasks without a time never notify.
+- Alarms are exact. `USE_EXACT_ALARM` covers Android 13+. On older versions Android's exact-alarm screen opens the first time you save a timed Task. If exact alarms are refused, an inexact alarm is used.
+- Reminders are put back after a reboot or an app update. A reminder that was missed while the phone was off rings when it starts again.
+
+**Inbox.**
+
+- Open Tasks first (timed ones first, by time), then Notes (newest first), then a collapsed **Done** section. Search is at the top.
+- Swipe right to complete a Task. Swipe left to delete; an **Undo** bar appears for a few seconds.
+- Tap an Item to edit its text, kind or time. Long-press to share it to any app.
+- Items from a Voice capture have a play button for their Recording.
+
+**Done and cleanup.** A completed Task leaves Home at once and stays under Done for **30 days**, then is deleted. The cleanup runs at app start and once a day.
+
+## Voice capture
+
+`voice/`, `ui/VoicePreview.kt`
+
+Start one with the mic on the Claude card or in the Capture pop-up (tap to start and tap to stop, or hold to talk), the Capture button's long-press, or a long-press on the Quick Settings tile. The first time, Android asks for the microphone.
+
+**How it works:**
+
+1. The **Recording** is saved as a 16 kHz mono WAV, up to **60 seconds**.
+2. **Gemma runs on the phone** (LiteRT-LM, with the audio backend on the CPU) and returns one or more Items as JSON. Each has a kind, text and the spoken time words.
+3. The time words go through the same time parser as typed text, so a spoken "tomorrow at 5" becomes a real time.
+4. If the model's JSON can't be read, you get one Note with what it heard.
+
+**Languages.** Egyptian Arabic, English, or both mixed in one clip. The text is kept in the language spoken. Nothing is translated.
+
+**Preview before saving.** You see the Items first. Edit the text, switch Note or Task, drop one, then **Save**.
+
+- **Auto-save after 10 seconds, only when no Item has a time.** A visible countdown runs, and any touch stops it.
+- **Items with a time always wait for Save.** A time can be misheard, so you check it first.
+- **A capture started by long-pressing the tile never auto-saves.** It always waits for Save.
+
+**Recordings** are attached to the Items they made and can be replayed from the Inbox. They are deleted after **7 days**; the Items stay.
+
+**Speed.** Measured on the Pixel: the model loads in about 1.8 s, and one clip takes **5–9 s in total**.
+
+**Known limit.** Arabic numbers are sometimes misheard (for example 10 heard as 12). That is why a preview with a time waits for you to check it.
+
+**Needs the model file.** Voice capture uses the same `*.litertlm` file as Expenses; see [On-device AI (Gemma)](#on-device-ai-gemma). Without it, typed Capture still works.
+
+## Next meeting
+
+`calendar/NextMeeting.kt`, `ui/NextMeetingLine.kt`
+
+One line under the date on Home: `Next · 14:00 Sprint review · in 25 min`. Tap it to open the event in your calendar app.
+
+- **The soonest event in the next 12 hours.** An event already running counts while it is fresh (started within 15 minutes) or short (an hour or less); a long block that began hours ago doesn't hide what's coming.
+- **Your own calendars only.** Calendars you can merely read (shared or colleague calendars) are ignored.
+- **Skipped:** events you declined, cancelled events (including Outlook's "Canceled:" titles), events marked free, and all-day events.
+- **Join** appears when the event has a Teams, Meet or Zoom link in its location, description or URL. Outlook Safe Links and `google.com/url` redirects are unwrapped first, so Join opens the real meeting.
+- **It refreshes only while Home is visible:** when Home comes to the front, then every minute.
+- Until you allow calendar access, a quiet "Show your next meeting here" prompt shows, with ✕ to dismiss it for good.
+
+## Quick actions
+
+`quickactions/QuickActions.kt`, `ui/QuickActionsRow.kt`
+
+A row of round buttons under the Claude card. **Long-press the row** to open the editor: pick up to 5, in the order you tap them. Actions the phone can't do show as disabled.
+
+| Action | What it does |
+|---|---|
+| **Scan QR** | Google's code scanner (no camera permission). The result offers Open link (for web links), Copy and Save as Note. |
+| **Pomodoro 25 min** | Starts a 25-minute timer in the Clock app without opening it. |
+| **Clipboard → Claude** | Sends the clipboard text to the Claude app. |
+| **Add expense** | Opens the Expenses page with its add form. |
+| **Teams call / meeting** | Opens Teams (only if installed). |
+| **Flashlight** | Toggles the torch, and shows whether it is on. |
+| **Hotspot** | Opens the tethering settings, because Android doesn't let apps switch the hotspot on. |
+| **New Outlook email** | Starts a new email in Outlook, or in your default mail app. |
+
+The default set is Scan QR, Pomodoro, Clipboard → Claude and Add expense. **The QR scanner module downloads the first time you use it** (Google Play services), so the first scan needs a network connection.
+
 ## On-device AI (Gemma)
 
 `expenses/GemmaEngine.kt` uses **LiteRT-LM 0.20.1** with any `*.litertlm` model placed in the app's external files directory. It was tested with **Gemma 4 E2B-it**.
@@ -184,6 +311,7 @@ adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/app.sakin.launcher/files/
 - The manifest declares `libOpenCL.so` and `libvndksupport.so` as `uses-native-library` entries, which the GPU backend needs.
 - **Strict by design.** Every merchant is asked twice, with the category list in normal order and then reversed. An answer is accepted only when both runs agree at ≥ 80% confidence; otherwise it stays Uncategorized.
 - The engine is closed after each run to free memory.
+- **Voice capture shares this engine.** It starts the engine with the audio encoder, always on the CPU; if the GPU fails there, a separate pref (`gpu_audio_failed`) is set so Expenses keeps its GPU.
 
 ## Build, install, set as Home
 
@@ -215,7 +343,16 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 **To go back,** pick the stock launcher in the same Settings screen.
 
-**Permissions** (granted on first run): SMS (read and receive), notifications, and *Usage access* (Settings → Special app access).
+**Permissions.** SMS (read and receive), notifications and *Usage access* (Settings → Special app access) are asked for on first run. The rest are asked for the first time you use the feature:
+
+| Permission | Used for |
+|---|---|
+| `RECORD_AUDIO` | Voice capture, only while you are recording |
+| `READ_CALENDAR` | The Next meeting line |
+| `POST_NOTIFICATIONS` | Task reminders and new-transaction notifications (Android 13+) |
+| `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` | Exact Task reminders |
+| `RECEIVE_BOOT_COMPLETED` | Putting reminders back after a reboot |
+| `SET_ALARM` | The Pomodoro quick action |
 
 ## Release build and performance
 
@@ -295,12 +432,22 @@ adb shell am start -n app.sakin.launcher/.MainActivity --es test_sender "EGBANK"
 adb shell am start -n app.sakin.launcher/.MainActivity --ez bench_gemma true
 ```
 
+**Benchmark Voice capture** (runs WAV clips through the Voice capture pipeline and logs the Items and the time taken under the tag `SakinVoice`):
+
+```bash
+adb shell am start -n app.sakin.launcher/.MainActivity --ez bench_voice true [--es wav en.wav]
+```
+
+Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. With `--es wav` it runs that one file (a name in that folder, or an absolute path); without it, every `.wav` there runs.
+
 **Dump how every SMS was read:** create an empty file named `debug_dump` in `/sdcard/Android/data/app.sakin.launcher/files/`. The next load writes `parsed.tsv` next to it. Delete both afterwards, because `parsed.tsv` contains your messages.
 
 ## Privacy
 
 - **SMS:** read and parsed on the phone and stored in a local SQLite database. They are never uploaded.
-- **AI:** Gemma runs fully offline. It is given the merchant name and the SMS text, and nothing leaves the phone.
+- **AI:** Gemma runs fully offline. It is given the merchant name and the SMS text, or a Recording, and nothing leaves the phone.
+- **Items, Recordings and calendar data never leave the phone.** Items are in a local SQLite database, Recordings are files in the app's private storage (deleted after 7 days), and the calendar is only read to show the Next meeting line.
+- **Microphone:** used only while you are recording. Audio is processed on the phone.
 - **Outgoing requests**, with no identifiers:
   - `api.open-meteo.com` and `air-quality-api.open-meteo.com`, for weather and dust at fixed Cairo coordinates.
   - `open.er-api.com`, for the USD rate.
@@ -314,18 +461,41 @@ adb shell am start -n app.sakin.launcher/.MainActivity --ez bench_gemma true
 - **Past USD amounts use today's rate.**
 - **The weather is for central Cairo,** not your exact location.
 - **The release APK is signed with the debug key.**
+- **Voice capture can mishear Arabic numbers** (for example 10 as 12), so a preview with a time always waits for Save.
+- **Voice capture needs the Gemma model file** on the phone, and takes 5–9 seconds per clip.
 
 ## Project layout
 
 ```
 app/src/main/java/app/sakin/launcher/
-├── MainActivity.kt            pager (Expenses | Home | AI Today), background, dev hooks
+├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), Capture button, dev hooks
+├── CaptureActivity.kt         Capture pop-up (text, mic, Save, Ask Claude)
 ├── LauncherViewModel.kt       state, reload-on-change, AI run
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
 ├── ambient/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
 │   └── LivingBackground.kt    star sky, solar system, "Topia" / "Asia"
 ├── apps/                      installed apps, usage ranking
+├── items/
+│   ├── Item.kt                Item, Note / Task
+│   ├── ItemStore.kt           SQLite, Undo, 30-day Done and 7-day Recording cleanup
+│   ├── ItemsViewModel.kt      Items state for the pages
+│   ├── ItemMaintenance.kt     daily cleanup, re-arm reminders after reboot
+│   ├── TimeParser.kt          English + Egyptian Arabic time phrases (rules, JVM-tested)
+│   └── Reminders.kt           exact alarms, Done / Snooze 1h notification
+├── voice/
+│   ├── Recorder.kt            16 kHz mono WAV, 60 s cap
+│   ├── VoiceCapture.kt        state: permission, record, process, preview
+│   ├── VoiceToItems.kt        Gemma audio → Items
+│   ├── VoiceJson.kt           reads the model's JSON
+│   ├── RecordingPlayer.kt     replay in the Inbox
+│   └── VoiceDebug.kt          bench_voice hook
+├── capture/
+│   └── CaptureTileService.kt  "Capture" Quick Settings tile
+├── calendar/
+│   └── NextMeeting.kt         next event, join links
+├── quickactions/
+│   └── QuickActions.kt        the actions and how they run
 ├── feed/
 │   └── FeedRepository.kt      AI news + Medium RSS, HN, parsing, cache
 ├── expenses/
@@ -335,6 +505,7 @@ app/src/main/java/app/sakin/launcher/
 │   ├── Categorizer.kt         rules + AI cache
 │   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
 │   └── TxnNotifier.kt         new-transaction notification
-└── ui/                        Home, Claude card, drawer, Expenses, AI Today, editor
+└── ui/                        Home, Claude card, drawer, Inbox, voice preview, Next meeting line,
+                               Quick actions row, Expenses, AI Today, editor
 tools/measure.sh               startup / jank / memory measurement
 ```
