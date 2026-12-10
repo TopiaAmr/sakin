@@ -23,6 +23,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Next meeting on Home (asked for with a one-line reason). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Settings > Voice & AI: the Gemma model download runs as a dataSync foreground service (via WorkManager). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Tells the model download whether you are on mobile data (asks first) and lets WorkManager wait for a network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Quick action "Pomodoro": starts a timer in the Clock app without opening it. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
@@ -111,6 +116,12 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".expenses.TxnActionReceiver" android:exported="false" />
+
+        <!-- WorkManager's own foreground service, told that it moves data (the model download). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <uses-native-library android:name="libvndksupport.so" android:required="false" />

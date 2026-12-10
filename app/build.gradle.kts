@@ -67,5 +67,7 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     // Quick action "Scan QR": Google's code scanner needs no camera permission.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The Gemma model download: a resumable, restartable foreground (dataSync) worker; see settings/ModelInstaller.kt.
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     testImplementation("junit:junit:4.13.2")
 }
