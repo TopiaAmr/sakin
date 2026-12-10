@@ -376,6 +376,8 @@ private fun DrawScope.drawMoon(f: Frame, clip: Path, glow: ImageBitmap) {
 // ---- the name ------------------------------------------------------------------------------
 
 // One word's life: written from the sky (0.5–7.8 s), held, returned home (12.5–16.7 s), a quiet beat.
+/** Vertical centre of the words and the solar system: the empty band between the Quick actions and "For now". */
+private const val WORD_CY = 0.512f
 private const val PHASE = 18.5f
 private const val WRITE_START = 0.5f
 private const val WRITE_SPAN = 5.5f   // the pen crosses the word in this long
@@ -402,7 +404,7 @@ private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) 
     val warm = lerp(ink, claude, 0.45f)
     val day = 1f - f.night // against a blue sky the word needs bigger, whiter, haloed stars
     val ww = w * 0.68f * word.spanPx / s.maxSpan // same letter size for every word
-    val cx = w * 0.5f; val top = h * 0.468f - word.aspect * ww * 0.5f
+    val cx = w * 0.5f; val top = h * WORD_CY - word.aspect * ww * 0.5f
 
     fun place(i: Int, uu: Float, tt: Float, out: FloatArray) {
         val hm = s.homes[i]
@@ -476,7 +478,7 @@ private const val PLANET_SCALE = 1.8f  // planets drawn this much larger than th
  */
 private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
     val w = f.w; val h = f.h; val d = f.density
-    val c = Offset(w * 0.5f, h * 0.468f)
+    val c = Offset(w * 0.5f, h * WORD_CY)
     val vis = (1f - f.overcast * 0.7f).coerceIn(0.25f, 1f) * (1f - f.dust * 0.5f)
     val ringCol = lerp(ink, f.mid, 0.3f)
     rotate(PLANE_DEG, c) {
