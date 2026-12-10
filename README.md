@@ -59,7 +59,7 @@ Both words have the same letter size and star spacing, and sit in the empty band
 
 **The solar system.** Behind the words, a tilted solar system turns around a soft warm Sun:
 
-- All eight planets are shown in their real order. Earth has its moon and Saturn has its ring.
+- All eight planets are shown in their real order, drawn large and bright with a glowing core. Earth has its moon and Saturn has its ring.
 - One Earth year takes 22 seconds. The other planets keep their real speed ratios, softened by a square root so Neptune still visibly moves (about 4.7 minutes per orbit).
 - Planets behind the Sun are drawn smaller and dimmer than those in front, and each one is shaded on the side away from the Sun.
 - Orbit rings are faint, a little stronger at night. Cloud and dust dim the whole system.

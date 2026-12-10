@@ -472,6 +472,7 @@ private val PLANETS = listOf(
 private const val EARTH_YEAR_S = 22f
 private const val TILT_Y = 0.28f       // how flat the orbital plane looks
 private const val PLANE_DEG = -11f     // the plane leans a little
+private const val PLANET_SCALE = 1.8f  // planets drawn this much larger than their base size
 
 /**
  * A tilted solar system centred behind the words: faint orbit rings, a warm Sun, and the planets
@@ -503,17 +504,18 @@ private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
                 val rx = p.orbit * w
                 val pos = Offset(c.x + cos(ang) * rx, c.y + sin(ang) * rx * TILT_Y)
                 val scale = 0.8f + 0.25f * depth
-                val r = p.size * d * scale
-                val a = (0.65f + 0.35f * depth.coerceAtLeast(0f)) * vis
-                sprite(glow, pos, r * 4f, p.color, 0.35f * a)
+                val r = p.size * d * scale * PLANET_SCALE
+                val a = ((0.85f + 0.15f * depth.coerceAtLeast(0f)) * vis).coerceIn(0f, 1f)
+                sprite(glow, pos, r * 4.5f, p.color, 0.6f * a)
+                sprite(glow, pos, r * 1.8f, Color.White, 0.25f * a) // bright core
                 drawCircle(p.color.copy(alpha = a), r, pos)
                 // Night side, away from the Sun.
                 val away = Offset(pos.x - c.x, pos.y - c.y).let { val l = kotlin.math.hypot(it.x, it.y).coerceAtLeast(1f); Offset(it.x / l, it.y / l) }
-                drawCircle(Color(0xFF05070C).copy(alpha = 0.45f * a), r * 0.82f, pos + away * (r * 0.45f))
-                if (p.ring) drawOval(p.color.copy(alpha = 0.7f * a), Offset(pos.x - r * 2.1f, pos.y - r * 0.6f), Size(r * 4.2f, r * 1.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(0.9f * d))
+                drawCircle(Color(0xFF05070C).copy(alpha = 0.3f * a), r * 0.82f, pos + away * (r * 0.45f))
+                if (p.ring) drawOval(p.color.copy(alpha = 0.7f * a), Offset(pos.x - r * 2.1f, pos.y - r * 0.6f), Size(r * 4.2f, r * 1.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.4f * d))
                 if (p.moon) {
                     val ma = t * TAU / 2.5f
-                    drawCircle(Color(0xFFCFCAC2).copy(alpha = 0.8f * a), 0.9f * d, pos + Offset(cos(ma) * 6f * d, sin(ma) * 6f * d * 0.5f))
+                    drawCircle(Color(0xFFE2DDD5).copy(alpha = 0.95f * a), 1.4f * d, pos + Offset(cos(ma) * 10f * d, sin(ma) * 10f * d * 0.5f))
                 }
             }
         }
