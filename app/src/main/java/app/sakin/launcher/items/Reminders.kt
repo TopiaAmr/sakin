@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import app.sakin.launcher.MainActivity
 import app.sakin.launcher.R
 import java.time.Instant
@@ -23,7 +24,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Reminders for Tasks that have a time. [ItemStore] calls [sync] after every change, so callers never
- * schedule anything themselves. Exact alarms when the owner allowed them, otherwise a 10-minute window.
+ * schedule anything themselves. Exact alarms when allowed; otherwise an inexact one that still fires in Doze.
  */
 object Reminders {
     const val CHANNEL = "reminders"
@@ -32,9 +33,38 @@ object Reminders {
     const val ACTION_SNOOZE = "app.sakin.launcher.REMINDER_SNOOZE"
     const val EXTRA_ID = "item_id"
     const val SNOOZE_MS = 3_600_000L
-    private const val WINDOW_MS = 10 * 60_000L
+    private const val PREFS = "reminders"
+    private const val KEY_EXACT_SEEN = "exact_seen"
+    private const val KEY_EXACT_ASKED = "exact_asked"
 
     fun canScheduleExact(context: Context) = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    /** The system screen where the owner allows exact alarms for this app. */
+    fun exactAlarmSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Opens the exact-alarm screen, but only the first time and only if exact alarms are not allowed yet. */
+    fun askForExactAlarmsOnce(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (canScheduleExact(context) || prefs.getBoolean(KEY_EXACT_ASKED, false)) return
+        prefs.edit().putBoolean(KEY_EXACT_ASKED, true).apply()
+        runCatching { context.startActivity(exactAlarmSettingsIntent(context)) }
+    }
+
+    /**
+     * Android sends no broadcast when exact-alarm permission is taken away (and the system then drops our exact
+     * alarms), so the app checks when it comes to the front. Cheap: one boolean compare; the re-sync only runs
+     * when the answer differs from the last one seen.
+     */
+    fun resyncIfExactChanged(context: Context) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = canScheduleExact(app)
+        if (prefs.contains(KEY_EXACT_SEEN) && prefs.getBoolean(KEY_EXACT_SEEN, now) == now) return
+        prefs.edit().putBoolean(KEY_EXACT_SEEN, now).apply()
+        CoroutineScope(Dispatchers.IO).launch { runCatching { ItemStore.get(app).all().forEach { sync(app, it) } } }
+    }
 
     /** Android 13+ asks for notification permission at runtime; Tasks with a time need it. */
     fun needsNotificationPermission(context: Context) =
@@ -66,10 +96,10 @@ object Reminders {
         val pi = pending(context, ACTION_FIRE, id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
         try {
             if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            else am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) // inexact, but not deferred by Doze
         } catch (_: SecurityException) {
             // Permission revoked between the check and the call.
-            am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, pi)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
     }
 
@@ -129,6 +159,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val action = intent.action
         if (id < 0 || action == null) return
         val app = context.applicationContext
+        // Whatever happens to the Item, tapping Done or Snooze must clear its notification (it may be deleted already).
+        if (action == Reminders.ACTION_DONE || action == Reminders.ACTION_SNOOZE) Reminders.cancelNotification(app, id)
         val pending = goAsync()
         // The receiver may be gone before a DB read finishes, so hold the broadcast open until it is done.
         CoroutineScope(Dispatchers.IO).launch {

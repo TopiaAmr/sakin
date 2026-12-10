@@ -113,7 +113,7 @@ class CaptureActivity : ComponentActivity() {
                             lifecycleScope.launch {
                                 ItemStore.get(this@CaptureActivity).add(item)
                                 Toast.makeText(this@CaptureActivity, "Saved to Inbox", Toast.LENGTH_SHORT).show()
-                                finish()
+                                finishAfterPermissionPrompt(item)
                             }
                         },
                         onAskClaude = { text -> askClaude(text) },
@@ -122,6 +122,32 @@ class CaptureActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var finishOnResume = false
+    private var pausedForPrompt = false
+
+    /**
+     * A timed Task makes the save flow ask for notification permission (a system dialog over this pop-up);
+     * finishing right away would cut it off. So wait until the dialog has come and gone (we pause, then resume),
+     * with a short fallback in case no dialog appears.
+     */
+    private fun finishAfterPermissionPrompt(item: NewItem) {
+        val mayPrompt = item.kind == app.sakin.launcher.items.ItemKind.TASK && item.dueAt != null &&
+            app.sakin.launcher.items.Reminders.needsNotificationPermission(this)
+        if (!mayPrompt) { finish(); return }
+        finishOnResume = true; pausedForPrompt = false
+        window.decorView.postDelayed({ if (finishOnResume && !pausedForPrompt) finish() }, 1500)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (finishOnResume) pausedForPrompt = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (finishOnResume && pausedForPrompt) finish()
     }
 
     override fun onNewIntent(intent: Intent) {
