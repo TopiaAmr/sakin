@@ -159,6 +159,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val undo by itemsVm.undo.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
     var drawerOpen by remember { mutableStateOf(false) }
+    // Quick action "Add expense": set until the Expenses page has opened its add form.
+    var openAddExpense by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val context = LocalContext.current
 
@@ -216,6 +218,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onRunAi = vm::runAi,
                     onEdit = vm::saveEdit,
                     onAdd = vm::addManual,
+                    // Only once the pager has settled on Expenses.
+                    openAdd = openAddExpense && pager.currentPage == PAGE_EXPENSES && !pager.isScrollInProgress,
+                    onOpenAddHandled = { openAddExpense = false },
                 )
                 PAGE_INBOX -> InboxScreen(
                     items = items,
@@ -232,6 +237,15 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onCompleteTask = { itemsVm.setDone(it, true) },
                     onOpenInbox = { scope.launch { pager.animateScrollToPage(PAGE_INBOX) } },
                     onSaveItem = itemsVm::save,
+                    homeVisible = pager.currentPage == PAGE_HOME,
+                    onAddExpense = {
+                        openAddExpense = true
+                        scope.launch {
+                            // One-shot: if the scroll is interrupted or lands elsewhere, the request is dropped.
+                            try { pager.animateScrollToPage(PAGE_EXPENSES) }
+                            finally { if (pager.currentPage != PAGE_EXPENSES) openAddExpense = false }
+                        }
+                    },
                     onToggleBackground = {
                         livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
                     },

@@ -20,6 +20,10 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Next meeting on Home (asked for with a one-line reason). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Quick action "Pomodoro": starts a timer in the Clock app without opening it. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <application
         android:label="Sakin"
