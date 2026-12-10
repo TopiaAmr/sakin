@@ -59,66 +59,116 @@ object AmbientPreview {
     val ambient = mutableStateOf<Ambient?>(null)
 }
 
-private const val TAU = (2 * PI).toFloat()
-/** The sky alternates between these, each star flying from its place in one word to the next. */
-private val WORDS = listOf("Topia", "Asia")
+internal const val TAU = (2 * PI).toFloat()
+/**
+ * The home background: reads the chosen [SkyStyle] and words from settings (live) and draws the
+ * shared sky plus that style's feature layer. See [SkyScene].
+ */
+@Composable
+fun LivingBackground(ambientIn: Ambient, animate: Boolean, modifier: Modifier = Modifier) {
+    val prefs = rememberSkyPrefs()
+    SkyScene(prefs.effectiveStyle, prefs.words, ambientIn, animate, modifier)
+}
+
+/** Where in a style's cycle a preview tile starts, so it opens on the finished picture rather than an empty sky. */
+private fun previewStart(style: SkyStyle): Pair<Float, Float>? = when (style) { // (cycle length, seconds into the cycle)
+    SkyStyle.STARS_WORDS -> PHASE to 9f
+    SkyStyle.CONSTELLATIONS -> ConstellationTimeline.PHASE to 8f
+    else -> null
+}
 
 /**
- * "Written in the stars".
+ * "Written in the stars" and its siblings.
  *
- * A starfield whose sky follows the real sun over Cairo and the live weather. Every 30 s a few
- * hundred of its stars leave their places and, left to right behind a glowing pen, write "Topia"
+ * A sky that follows the real sun over Cairo and the live weather (the shared layer: gradient, stars,
+ * moon, sun, clouds, rain, dust), plus one feature layer per [SkyStyle]. In the default style every
+ * 30 s a few hundred stars leave their places and, left to right behind a glowing pen, write a word
  * in the empty band between the Claude card and the apps; they hold, breathe, then drift home.
  *
  * Cost: the sky gradient and background stars are rendered to a half-resolution bitmap at most once
  * a minute; glows are one pre-rendered sprite; the composable has its own render layer so UI moving
- * above it never re-rasterises it; it animates at 30 fps only while Home is visible and uncovered.
+ * above it never re-rasterises it; it animates at 30 fps (15 for the slow styles) only while Home is
+ * visible and uncovered, and not at all for [SkyStyle.OFF]. Nothing is allocated per frame.
+ *
+ * [preview] draws a miniature: sizes scale with the tile, the clock starts mid-cycle.
  */
 @Composable
-fun LivingBackground(ambientIn: Ambient, animate: Boolean, modifier: Modifier = Modifier) {
-    val t = rememberAnimationSeconds(fps = 30, enabled = animate)
+internal fun SkyScene(
+    style: SkyStyle,
+    words: List<String>,
+    ambientIn: Ambient,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+) {
     val minuteNow = remember { mutableIntStateOf(currentMinute()) }
     LaunchedEffect(Unit) { while (true) { minuteNow.intValue = currentMinute(); delay(20_000) } }
     val ambient = AmbientPreview.ambient.value ?: ambientIn
     val minute = AmbientPreview.minute.value ?: minuteNow.intValue
     val seeds = remember { Seeds(Random(1979)) }
+    val wordSet = remember(words, style == SkyStyle.STARS_WORDS) {
+        if (style == SkyStyle.STARS_WORDS) WordSet(words.map { cachedWord(it) }) else null
+    }
     val scene = rememberUpdatedState(Scene(minute, ambient))
+
+    val raining = ambient.sky == Sky.DRIZZLE || ambient.sky == Sky.RAIN || ambient.sky == Sky.STORM
+    val fps = when {
+        preview -> 20
+        style == SkyStyle.GRADIENT -> 15
+        style == SkyStyle.AURORA -> if (raining) 30 else 15 // rain streaks judder at 15
+        else -> 30
+    }
+    val offset = remember(style, preview) {
+        val ps = if (preview) previewStart(style) else null
+        if (ps == null) 0f else ((ps.second - clockSeconds()) % ps.first + ps.first) % ps.first
+    }
+    val t = rememberAnimationSeconds(fps, animate && style != SkyStyle.OFF, offset)
 
     Box(
         modifier.fillMaxSize()
             .graphicsLayer() // own RenderNode: UI moving above doesn't redraw us
             .drawWithCache {
-                val frame = Frame(scene.value, size, density) // state read → rebuilt when time/weather change
-                val staticLayer = renderStatic(frame, seeds, layoutDirection)
+                val dens = if (preview) size.width / 411f else density // a tile is a phone in miniature
+                val frame = Frame(scene.value, size, dens) // state read → rebuilt when time/weather change
+                val staticLayer = renderStatic(frame, seeds, layoutDirection, stars = style != SkyStyle.GRADIENT)
                 val glow = glowSprite()
                 val cloud = cloudSprite()
                 val moonClip = Path()
+                val rig: Any? = when (style) {
+                    SkyStyle.AURORA -> AuroraRig(frame)
+                    SkyStyle.CONSTELLATIONS -> ConstellationRig(frame)
+                    SkyStyle.GRADIENT -> GradientRig(frame)
+                    else -> null
+                }
                 onDrawBehind {
                     drawImage(staticLayer, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
-                    drawLive(t.value, frame, seeds, glow, cloud, moonClip)
+                    drawLive(style, if (style == SkyStyle.OFF) STILL_T else t.value, frame, seeds, wordSet, glow, cloud, moonClip, rig)
                 }
             }
     )
 }
 
-private data class Scene(val minute: Int, val ambient: Ambient)
+/** The moment OFF freezes the weather at: no lightning flash, clouds mid-drift. */
+private const val STILL_T = 5f
+
+internal data class Scene(val minute: Int, val ambient: Ambient)
 
 @Composable
-private fun rememberAnimationSeconds(fps: Int, enabled: Boolean): State<Float> {
-    val t = remember { mutableFloatStateOf(clockSeconds()) }
+private fun rememberAnimationSeconds(fps: Int, enabled: Boolean, offset: Float = 0f): State<Float> {
+    val t = remember { mutableFloatStateOf(clockSeconds() + offset) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, enabled) {
+    LaunchedEffect(lifecycle, enabled, fps, offset) {
         if (!enabled) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val frameNs = 1_000_000_000L / fps
+            val frameNs = 1_000_000_000L / fps - 2_000_000L // vsync jitter must not halve the rate
             var last = 0L
-            while (true) withFrameNanos { now -> if (now - last >= frameNs) { last = now; t.floatValue = clockSeconds() } }
+            while (true) withFrameNanos { now -> if (now - last >= frameNs) { last = now; t.floatValue = clockSeconds() + offset } }
         }
     }
     return t
 }
 
-private fun clockSeconds() = (SystemClock.elapsedRealtime() % 10_000_000L) / 1000f
+internal fun clockSeconds() = (SystemClock.elapsedRealtime() % 10_000_000L) / 1000f
 private fun currentMinute() = LocalTime.now().let { it.hour * 60 + it.minute }
 
 // ---- the name, as points -----------------------------------------------------------------------
@@ -128,12 +178,35 @@ private class Word(val xs: FloatArray, val ys: FloatArray, val aspect: Float, va
     val size get() = xs.size
 }
 
+private val wordCache = object : LinkedHashMap<String, Word>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Word>?) = size > 16
+}
+
+/** Sampling renders a 1400x560 bitmap; remember the last few words so previews and the home share the work. */
+private fun cachedWord(text: String): Word = synchronized(wordCache) { wordCache.getOrPut(text) { sampleWord(text) } }
+
+private fun isRtl(text: String) = text.any {
+    val d = Character.getDirectionality(it)
+    d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+}
+
+/**
+ * Cursive script for Latin. The cursive face has no Arabic glyphs, so Arabic (or anything it
+ * can't draw) uses a bold sans, whose fallback chain does; the pen then writes right to left.
+ */
 private fun sampleWord(text: String, want: Int = 330): Word {
-    val bw = 1400; val bh = 560
+    val cursive = Typeface.create("cursive", Typeface.BOLD)
+    val sans = Typeface.create("sans-serif", Typeface.BOLD)
+    val probe = Paint().apply { typeface = cursive }
+    val first = if (!isRtl(text) && probe.hasGlyph(text)) cursive else sans
+    val w = sampleWord(text, first, want)
+    return if (w.size == 0 && first !== sans) sampleWord(text, sans, want) else w
+}
+
+private fun sampleWord(text: String, face: Typeface, want: Int): Word {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = 380f; textAlign = Paint.Align.CENTER; color = android.graphics.Color.WHITE }
+    val bw = max(1400, paint.measureText(text).toInt() + 120).coerceAtMost(4600); val bh = 560
     val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("cursive", Typeface.BOLD); textSize = 380f; textAlign = Paint.Align.CENTER; color = android.graphics.Color.WHITE
-    }
     val fm = paint.fontMetrics
     android.graphics.Canvas(bmp).drawText(text, bw / 2f, bh / 2f - (fm.ascent + fm.descent) / 2f, paint)
     val px = IntArray(bw * bh).also { bmp.getPixels(it, 0, bw, 0, 0, bw, bh) }
@@ -143,21 +216,19 @@ private fun sampleWord(text: String, want: Int = 330): Word {
     cand.shuffle(Random(7))
     // Greedy blue-noise pick: evenly spread, never clumped.
     val ax = ArrayList<Float>(); val ay = ArrayList<Float>()
-    for (minD in intArrayOf(15)) { // one spacing for every word, so they look alike
-        val m2 = (minD * minD).toFloat()
-        for (c in cand) {
-            if (ax.size >= want) break
-            val x = (c ushr 32).toFloat(); val y = (c and 0xffffffffL).toFloat()
-            var ok = true
-            for (i in ax.indices) { val dx = ax[i] - x; val dy = ay[i] - y; if (dx * dx + dy * dy < m2) { ok = false; break } }
-            if (ok) { ax += x; ay += y }
-        }
-        if (ax.size >= want * 0.8f) break
+    val m2 = (15 * 15).toFloat() // one spacing for every word, so they look alike
+    for (c in cand) {
+        if (ax.size >= want) break
+        val x = (c ushr 32).toFloat(); val y = (c and 0xffffffffL).toFloat()
+        var ok = true
+        for (i in ax.indices) { val dx = ax[i] - x; val dy = ay[i] - y; if (dx * dx + dy * dy < m2) { ok = false; break } }
+        if (ok) { ax += x; ay += y }
     }
     if (ax.isEmpty()) return Word(FloatArray(0), FloatArray(0), 0.3f, 1f)
     val minX = ax.min(); val maxX = ax.max(); val minY = ay.min(); val maxY = ay.max()
     val span = (maxX - minX).coerceAtLeast(1f)
-    val order = ax.indices.sortedBy { ax[it] }
+    // The pen writes in reading order: left to right, or right to left for Arabic.
+    val order = if (isRtl(text)) ax.indices.sortedByDescending { ax[it] } else ax.indices.sortedBy { ax[it] }
     return Word(
         FloatArray(order.size) { (ax[order[it]] - minX) / span },
         FloatArray(order.size) { (ay[order[it]] - minY) / span },
@@ -166,14 +237,20 @@ private fun sampleWord(text: String, want: Int = 330): Word {
     )
 }
 
+/** The words the sky writes in turn. */
+private class WordSet(val words: List<Word>) {
+    val stars0 = words.maxOfOrNull { it.size } ?: 0
+    val maxSpan = words.maxOfOrNull { it.spanPx } ?: 1f
+}
+
 // ---- seeds -----------------------------------------------------------------------------------
 
+/** The most stars a word can use (sampleWord's `want`); every word-star has a home. */
+private const val HOME_COUNT = 330
+
 private class Seeds(r: Random) {
-    val words = WORDS.map { sampleWord(it) }
-    val stars0 = words.maxOf { it.size }
-    val maxSpan = words.maxOf { it.spanPx }
     /** Per word-star: home x, home y, drift phase, twinkle speed. */
-    val homes = List(stars0) { floatArrayOf(r.nextFloat(), 0.04f + r.nextFloat() * 0.6f, r.nextFloat() * TAU, 0.8f + r.nextFloat() * 1.6f) }
+    val homes = List(HOME_COUNT) { floatArrayOf(r.nextFloat(), 0.04f + r.nextFloat() * 0.6f, r.nextFloat() * TAU, 0.8f + r.nextFloat() * 1.6f) }
     val stars = List(220) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat() * 0.6f, 0.6f + r.nextFloat() * 1.5f) }
     val twinkle = List(30) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.7f + r.nextFloat() * 1.6f, r.nextFloat() * TAU) }
     val clouds = List(8) { floatArrayOf(r.nextFloat(), 0.06f + r.nextFloat() * 0.5f, 0.75f + r.nextFloat() * 0.7f, r.nextFloat()) }
@@ -183,10 +260,10 @@ private class Seeds(r: Random) {
 
 // ---- palette & sun ---------------------------------------------------------------------------
 
-private val claude = Color(0xFFD97757)
-private val ink = Color(0xFFF2EDE4)
-private val dustOchre = Color(0xFFB8905E)
-private val stormGrey = Color(0xFF3A4048)
+internal val claude = Color(0xFFD97757)
+internal val ink = Color(0xFFF2EDE4)
+internal val dustOchre = Color(0xFFB8905E)
+internal val stormGrey = Color(0xFF3A4048)
 
 /** (sun elevation → top, middle, low sky). Deep even at noon, so stars and white text always read. */
 private val skyKeys = listOf(
@@ -199,7 +276,7 @@ private val skyKeys = listOf(
     1.00f to Triple(Color(0xFF0E2540), Color(0xFF1E4260), Color(0xFF4C6C7C)),
 )
 
-private fun skyAt(e: Float): Triple<Color, Color, Color> {
+internal fun skyAt(e: Float): Triple<Color, Color, Color> {
     val i = skyKeys.indexOfLast { it.first <= e }.coerceIn(0, skyKeys.size - 2)
     val (a, ca) = skyKeys[i]; val (b, cb) = skyKeys[i + 1]
     val f = ((e - a) / (b - a)).coerceIn(0f, 1f)
@@ -220,7 +297,7 @@ private fun moonPhase(): Float {
 }
 
 /** Everything derived from time + weather; constant between minute ticks. */
-private class Frame(s: Scene, size: Size, val density: Float) {
+internal class Frame(s: Scene, size: Size, val density: Float) {
     val a = s.ambient
     val w = size.width; val h = size.height
     val elev: Float; val progress: Float
@@ -252,7 +329,7 @@ private class Frame(s: Scene, size: Size, val density: Float) {
 
 // ---- static layer (rebuilt at most once a minute) ----------------------------------------------
 
-private fun Density.renderStatic(f: Frame, s: Seeds, dir: LayoutDirection): ImageBitmap {
+private fun Density.renderStatic(f: Frame, s: Seeds, dir: LayoutDirection, stars: Boolean = true): ImageBitmap {
     val scale = 0.5f // smooth gradients don't need full resolution
     val bw = (f.w * scale).toInt().coerceAtLeast(1); val bh = (f.h * scale).toInt().coerceAtLeast(1)
     val bmp = ImageBitmap(bw, bh)
@@ -267,8 +344,8 @@ private fun Density.renderStatic(f: Frame, s: Seeds, dir: LayoutDirection): Imag
         // Warm glow low in the sky around sunrise / sunset.
         val warm = (1f - (f.elev * 3f).coerceIn(0f, 1f)) * (1f - f.night) * (1f - f.overcast)
         if (warm > 0.01f) drawRect(Brush.radialGradient(listOf(claude.copy(alpha = 0.3f * warm), Color.Transparent), Offset(f.orb.x * scale, h), w * 0.8f))
-        if (f.starVis > 0.01f) for (st in s.stars) {
-            drawCircle(ink.copy(alpha = f.starVis * st[2] * (0.4f + 0.6f * (1f - st[1]))), st[3] * density * 0.3f, Offset(st[0] * w, st[1] * h))
+        if (stars && f.starVis > 0.01f) for (st in s.stars) {
+            drawCircle(ink.copy(alpha = f.starVis * st[2] * (0.4f + 0.6f * (1f - st[1]))), st[3] * f.density * 0.3f, Offset(st[0] * w, st[1] * h))
         }
         val haze = max(f.fog, f.dust)
         if (haze > 0f) {
@@ -302,16 +379,21 @@ private fun Density.cloudSprite(): ImageBitmap {
 // ---- live layer (30 fps) ---------------------------------------------------------------------
 
 private val tintCache = HashMap<Color, ColorFilter>()
-private fun tint(c: Color) = tintCache.getOrPut(c) { ColorFilter.tint(c, BlendMode.SrcIn) }
+internal fun tint(c: Color): ColorFilter {
+    if (tintCache.size > 256) tintCache.clear() // colours drift with the minute; never let the cache grow for days
+    return tintCache.getOrPut(c) { ColorFilter.tint(c, BlendMode.SrcIn) }
+}
 
-private fun DrawScope.sprite(img: ImageBitmap, c: Offset, radius: Float, color: Color, alpha: Float) {
+internal fun DrawScope.sprite(img: ImageBitmap, c: Offset, radius: Float, color: Color, alpha: Float) {
     if (alpha <= 0.005f) return
     val r = radius.toInt().coerceAtLeast(1)
     drawImage(img, dstOffset = IntOffset((c.x - r).toInt(), (c.y - r).toInt()), dstSize = IntSize(r * 2, r * 2),
         alpha = alpha.coerceIn(0f, 1f), colorFilter = tint(color), filterQuality = FilterQuality.Low)
 }
 
-private fun DrawScope.drawLive(t: Float, f: Frame, s: Seeds, glow: ImageBitmap, cloud: ImageBitmap, moonClip: Path) {
+private fun DrawScope.drawLive(
+    style: SkyStyle, t: Float, f: Frame, s: Seeds, ws: WordSet?, glow: ImageBitmap, cloud: ImageBitmap, moonClip: Path, rig: Any?,
+) {
     val w = f.w; val h = f.h; val d = f.density
     val flash = if (f.a.sky == Sky.STORM) ((t + 3.1f) % 9.7f / 9.7f).let { if (it < 0.04f) (0.04f - it) / 0.04f else 0f } else 0f
 
@@ -320,11 +402,18 @@ private fun DrawScope.drawLive(t: Float, f: Frame, s: Seeds, glow: ImageBitmap, 
         drawCircle(ink.copy(alpha = f.starVis * tw * 0.9f), 1.1f * d, Offset(st[0] * w, st[1] * h * 0.9f))
     }
 
-    // The solar system's Sun is the sun now; the moon still rises at night.
+    // In the two solar-system styles the Sun is the sun; elsewhere a soft one crosses the sky. The moon always rises at night.
+    if (style != SkyStyle.STARS_WORDS && style != SkyStyle.SOLAR) drawSun(f, glow)
     if (f.night > 0.02f) drawMoon(f, moonClip, glow)
 
-    drawSolarSystem(t, f, glow)
-    drawName(t, f, s, glow)
+    when (style) {
+        SkyStyle.STARS_WORDS -> { drawSolarSystem(t, f, glow); if (ws != null) drawName(t, f, s, ws, glow) }
+        SkyStyle.SOLAR -> drawSolarSystem(t, f, glow, SOLO_SCALE)
+        SkyStyle.AURORA -> drawAurora(t, f, rig as AuroraRig)
+        SkyStyle.CONSTELLATIONS -> drawConstellations(t, f, rig as ConstellationRig, glow)
+        SkyStyle.GRADIENT -> drawGradientGlows(t, f, rig as GradientRig, glow)
+        SkyStyle.OFF -> {}
+    }
 
     // Clouds drifting with the wind.
     val cloudCount = when (f.a.sky) {
@@ -361,6 +450,18 @@ private fun DrawScope.drawLive(t: Float, f: Frame, s: Seeds, glow: ImageBitmap, 
     }
 }
 
+/** The solar system on its own is drawn this much larger than behind the words. */
+private const val SOLO_SCALE = 1.15f
+
+private fun DrawScope.drawSun(f: Frame, glow: ImageBitmap) {
+    val a = (f.elev * 4f + 0.2f).coerceIn(0f, 1f) * (1f - f.overcast * 1.2f).coerceIn(0f, 1f) * (1f - f.dust * 0.5f)
+    if (a < 0.02f) return
+    val d = f.density
+    sprite(glow, f.orb, 64 * d, claude, 0.2f * a)
+    sprite(glow, f.orb, 24 * d, Color(0xFFF6C98E), 0.5f * a)
+    drawCircle(Color(0xFFFFE3B8).copy(alpha = 0.85f * a), 4.5f * d, f.orb)
+}
+
 private fun DrawScope.drawMoon(f: Frame, clip: Path, glow: ImageBitmap) {
     val alpha = f.night * (1f - f.overcast * 1.6f).coerceIn(0f, 1f)
     val p = moonPhase(); val lit = (1 - cos(TAU * p)) / 2f
@@ -377,7 +478,7 @@ private fun DrawScope.drawMoon(f: Frame, clip: Path, glow: ImageBitmap) {
 
 // One word's life: written from the sky (0.5–7.8 s), held, returned home (12.5–16.7 s), a quiet beat.
 /** Vertical centre of the words and the solar system: the empty band between the Quick actions and "For now". */
-private const val WORD_CY = 0.512f
+internal const val WORD_CY = 0.512f
 private const val PHASE = 18.5f
 private const val WRITE_START = 0.5f
 private const val WRITE_SPAN = 5.5f   // the pen crosses the word in this long
@@ -386,24 +487,24 @@ private const val LEAVE_START = 12.5f
 private const val LEAVE_SPAN = 2f     // stars leave left → right over this long
 private const val LEAVE_FLIGHT = 2.2f
 
-private fun ease(x: Float): Float { val c = x.coerceIn(0f, 1f); return if (c < 0.5f) 4 * c * c * c else 1 - (-2 * c + 2).let { it * it * it } / 2 }
+internal fun ease(x: Float): Float { val c = x.coerceIn(0f, 1f); return if (c < 0.5f) 4 * c * c * c else 1 - (-2 * c + 2).let { it * it * it } / 2 }
 
 /**
  * Stars leave their places to write a word behind a glowing pen, hold it, drift back home and
  * rest for a moment; then the pen writes the next word. Stars a shorter word doesn't need stay home.
  */
-private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) {
-    if (s.stars0 == 0) return
+private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, ws: WordSet, glow: ImageBitmap) {
+    if (ws.stars0 == 0) return
     val w = f.w; val h = f.h; val d = f.density
     val k = floor(t / PHASE).toInt()
-    val nw = s.words.size
-    val word = s.words[((k % nw) + nw) % nw]
+    val nw = ws.words.size
+    val word = ws.words[((k % nw) + nw) % nw]
     val n = word.size
     val u = t - k * PHASE
     val vis = (1f - f.overcast * 0.6f) * (1f - f.dust * 0.5f)
     val warm = lerp(ink, claude, 0.45f)
     val day = 1f - f.night // against a blue sky the word needs bigger, whiter, haloed stars
-    val ww = w * 0.68f * word.spanPx / s.maxSpan // same letter size for every word
+    val ww = w * 0.68f * word.spanPx / ws.maxSpan // same letter size for every word
     val cx = w * 0.5f; val top = h * WORD_CY - word.aspect * ww * 0.5f
 
     fun place(i: Int, uu: Float, tt: Float, out: FloatArray) {
@@ -422,7 +523,7 @@ private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) 
     }
 
     val now = FloatArray(3); val prev = FloatArray(3)
-    for (i in 0 until s.stars0) {
+    for (i in 0 until ws.stars0) {
         place(i, u, t, now)
         val e = now[2]
         val p = Offset(now[0], now[1])
@@ -476,7 +577,7 @@ private const val PLANET_SCALE = 1.8f  // planets drawn this much larger than th
  * A tilted solar system centred behind the words: faint orbit rings, a warm Sun, and the planets
  * at their real order and relative speeds. Planets behind the Sun are smaller and dimmer.
  */
-private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
+private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap, k: Float = 1f) {
     val w = f.w; val h = f.h; val d = f.density
     val c = Offset(w * 0.5f, h * WORD_CY)
     val vis = (1f - f.overcast * 0.7f).coerceIn(0.25f, 1f) * (1f - f.dust * 0.5f)
@@ -484,25 +585,25 @@ private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
     rotate(PLANE_DEG, c) {
         // Orbits.
         for (p in PLANETS) {
-            val rx = p.orbit * w; val ry = rx * TILT_Y
+            val rx = p.orbit * w * k; val ry = rx * TILT_Y
             drawOval(ringCol.copy(alpha = (0.05f + 0.05f * f.night) * vis), Offset(c.x - rx, c.y - ry), Size(rx * 2, ry * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(0.8f * d))
         }
         // Back half first, then the Sun, then the front half.
         for (front in listOf(false, true)) {
             if (front) {
                 // Kept soft: the word is written right over it.
-                sprite(glow, c, 70 * d, claude, 0.12f * vis)
-                sprite(glow, c, 18 * d, Color(0xFFF6C98E), 0.45f * vis)
-                drawCircle(Color(0xFFFFE3B8).copy(alpha = 0.7f * vis), 3.4f * d, c)
+                sprite(glow, c, 70 * d * k, claude, 0.12f * vis)
+                sprite(glow, c, 18 * d * k, Color(0xFFF6C98E), 0.45f * vis)
+                drawCircle(Color(0xFFFFE3B8).copy(alpha = 0.7f * vis), 3.4f * d * k, c)
             }
             for (p in PLANETS) {
                 val ang = p.phase + t * TAU / (EARTH_YEAR_S * kotlin.math.sqrt(p.years))
                 val depth = sin(ang) // +1 nearest the viewer
                 if ((depth >= 0f) != front) continue
-                val rx = p.orbit * w
+                val rx = p.orbit * w * k
                 val pos = Offset(c.x + cos(ang) * rx, c.y + sin(ang) * rx * TILT_Y)
                 val scale = 0.8f + 0.25f * depth
-                val r = p.size * d * scale * PLANET_SCALE
+                val r = p.size * d * scale * PLANET_SCALE * k
                 val a = ((0.85f + 0.15f * depth.coerceAtLeast(0f)) * vis).coerceIn(0f, 1f)
                 sprite(glow, pos, r * 4.5f, p.color, 0.6f * a)
                 sprite(glow, pos, r * 1.8f, Color.White, 0.25f * a) // bright core
@@ -513,7 +614,7 @@ private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
                 if (p.ring) drawOval(p.color.copy(alpha = 0.7f * a), Offset(pos.x - r * 2.1f, pos.y - r * 0.6f), Size(r * 4.2f, r * 1.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.4f * d))
                 if (p.moon) {
                     val ma = t * TAU / 2.5f
-                    drawCircle(Color(0xFFE2DDD5).copy(alpha = 0.95f * a), 1.4f * d, pos + Offset(cos(ma) * 10f * d, sin(ma) * 10f * d * 0.5f))
+                    drawCircle(Color(0xFFE2DDD5).copy(alpha = 0.95f * a), 1.4f * d, pos + Offset(cos(ma) * 10f * d * k, sin(ma) * 10f * d * k * 0.5f))
                 }
             }
         }
