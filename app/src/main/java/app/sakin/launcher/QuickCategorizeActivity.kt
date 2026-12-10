@@ -28,7 +28,10 @@ import app.sakin.launcher.expenses.Txn
 import app.sakin.launcher.expenses.TxnNotifier
 import app.sakin.launcher.expenses.txnKey
 import app.sakin.launcher.ui.EditorInput
+import app.sakin.launcher.ui.Sakin
 import app.sakin.launcher.ui.SakinTheme
+import app.sakin.launcher.ui.SystemBarIcons
+import androidx.compose.foundation.isSystemInDarkTheme
 import app.sakin.launcher.ui.TxnEditor
 import kotlinx.coroutines.launch
 
@@ -72,8 +75,10 @@ class QuickCategorizeActivity : ComponentActivity() {
 
         setContent {
             SakinTheme {
+                // A pop-up sits over whatever app is behind it, so its bar icons follow the phone's setting.
+                SystemBarIcons(darkIcons = !isSystemInDarkTheme())
                 Box(
-                    Modifier.fillMaxSize().background(Color(0x99000000))
+                    Modifier.fillMaxSize().background(Sakin.scrim)
                         .clickable(remember { MutableInteractionSource() }, null) { finish() }
                         .imePadding().navigationBarsPadding().padding(16.dp),
                     contentAlignment = Alignment.BottomCenter

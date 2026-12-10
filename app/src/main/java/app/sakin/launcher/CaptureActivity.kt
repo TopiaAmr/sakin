@@ -52,6 +52,8 @@ import androidx.lifecycle.lifecycleScope
 import app.sakin.launcher.items.ItemStore
 import app.sakin.launcher.items.NewItem
 import app.sakin.launcher.ui.SakinTheme
+import app.sakin.launcher.ui.SystemBarIcons
+import androidx.compose.foundation.isSystemInDarkTheme
 import app.sakin.launcher.ui.SaveConfirm
 import app.sakin.launcher.ui.Sakin
 import app.sakin.launcher.ui.Type
@@ -88,11 +90,13 @@ class CaptureActivity : ComponentActivity() {
 
         setContent {
             SakinTheme {
+                // A pop-up sits over whatever app is behind it, so its bar icons follow the phone's setting.
+                SystemBarIcons(darkIcons = !isSystemInDarkTheme())
                 val voice = rememberVoiceCapture()
                 // Long-press on the tile: begin recording at once (asks for the microphone first if needed).
                 LaunchedEffect(voiceRequests.intValue) { if (voiceRequests.intValue > 0) voice.begin(autoSave = !voiceManual) }
                 Box(
-                    Modifier.fillMaxSize().background(Color(0x99000000))
+                    Modifier.fillMaxSize().background(Sakin.scrim)
                         // While a Voice capture is under way a stray tap outside must not throw it away.
                         .clickable(remember { MutableInteractionSource() }, null) { if (!voice.isBusy) finish() }
                         .imePadding().navigationBarsPadding().padding(16.dp),
@@ -211,7 +215,7 @@ private fun CaptureSheet(voice: VoiceCapture, onSaveAll: (List<NewItem>) -> Unit
     LaunchedEffect(voice.isBusy) { if (voice.isBusy) keyboard?.hide() }
 
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF151C1F))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.card)
             .border(1.dp, Sakin.glassStroke, RoundedCornerShape(28.dp)).padding(22.dp)
     ) {
         Text("CAPTURE", style = Type.label)
@@ -224,7 +228,7 @@ private fun CaptureSheet(voice: VoiceCapture, onSaveAll: (List<NewItem>) -> Unit
             Box(Modifier.fillMaxWidth().height(96.dp)) {
                 if (text.isEmpty()) Text("Write a thought, or a Task with a time…", style = Type.body.copy(color = Sakin.inkFaint))
                 BasicTextField(
-                    text, { text = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.claude),
+                    text, { text = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     modifier = Modifier.fillMaxSize().focusRequester(focus)
                 )
@@ -234,21 +238,21 @@ private fun CaptureSheet(voice: VoiceCapture, onSaveAll: (List<NewItem>) -> Unit
                 VoiceMicButton(voice, size = 44.dp)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Ask Claude", style = Type.body.copy(color = Sakin.claude),
+                    "Ask Claude", style = Type.body.copy(color = Sakin.accent),
                     modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(enabled = text.isNotBlank()) { onAskClaude(text) }
                         .alpha(if (text.isBlank()) 0.4f else 1f).padding(horizontal = 14.dp, vertical = 10.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude)
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claudeButton)
                         .alpha(if (text.isBlank()) 0.4f else 1f)
                         .clickable(enabled = text.isNotBlank()) { keyboard?.hide(); confirming = true }
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.BookmarkAdd, null, tint = Sakin.ink, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.BookmarkAdd, null, tint = Sakin.onClaude, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Save", style = Type.body)
+                    Text("Save", style = Type.body.copy(color = Sakin.onClaude))
                 }
             }
         }

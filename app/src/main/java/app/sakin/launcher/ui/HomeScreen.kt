@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -93,6 +94,9 @@ fun HomeScreen(
     val noRipple = remember { MutableInteractionSource() }
     var meetingRowShown by remember { mutableStateOf(false) }
 
+    // Everything on Home that sits straight on the sky keeps the light-on-dark palette in both themes. The glass
+    // surfaces (Claude card, Quick-action circles, dock) switch to the theme's own palette with OnGlass.
+    CompositionLocalProvider(LocalSakin provides SakinDark) {
     Column(
         modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)
     ) {
@@ -120,7 +124,7 @@ fun HomeScreen(
             TodaySection(today, now, onCompleteTask, onOpenInbox)
         }
         Spacer(Modifier.height(if (today.isEmpty()) 20.dp else 14.dp))
-        ClaudeCard(state.claude, repo, onSaveItem = onSaveItem)
+        OnGlass { ClaudeCard(state.claude, repo, onSaveItem = onSaveItem) }
         Spacer(Modifier.height(10.dp))
         QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem)
 
@@ -146,12 +150,13 @@ fun HomeScreen(
         state.smart.take(appCount).forEach { app -> SmartRow(app, repo) }
 
         Spacer(Modifier.height(16.dp))
-        Dock(state.dock, repo)
+        OnGlass { Dock(state.dock, repo) }
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sakin.inkFaint))
         }
         Spacer(Modifier.height(10.dp))
+    }
     }
 }
 
@@ -256,8 +261,11 @@ private fun CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(48.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.claude, modifier = Modifier.size(24.dp))
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(Sakin.control).border(1.dp, Sakin.glassStroke, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.accent, modifier = Modifier.size(24.dp))
         }
     }
 }

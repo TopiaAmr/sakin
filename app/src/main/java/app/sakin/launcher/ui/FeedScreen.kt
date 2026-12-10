@@ -84,7 +84,7 @@ fun FeedScreen(visible: Boolean, modifier: Modifier = Modifier) {
         if (tab == FeedKind.TUTORIAL) l.filter { it.guide } + l.filterNot { it.guide } else l
     }
 
-    Box(modifier.fillMaxSize().background(Sakin.sheet.copy(alpha = 0.72f))) {
+    Box(modifier.fillMaxSize().background(Sakin.page)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
             item {
                 Spacer(Modifier.height(28.dp))
@@ -114,7 +114,7 @@ fun FeedScreen(visible: Boolean, modifier: Modifier = Modifier) {
                             Text("Your Medium", style = Type.body)
                             Text("Open your feed, lists and saved stories", style = Type.small)
                         }
-                        Text("→", style = Type.body.copy(color = Sakin.claude))
+                        Text("→", style = Type.body.copy(color = Sakin.accent))
                     }
                     Spacer(Modifier.height(6.dp))
                     Text("From ${FeedRepository.MEDIUM_TAGS.joinToString(" · ") { "#$it" }}. Hands-on guides first; stories open in the Medium app.",
@@ -174,7 +174,7 @@ private fun FeedRow(item: FeedItem, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f, fill = false))
             if (item.guide) {
                 Spacer(Modifier.width(8.dp))
-                Text("GUIDE", style = Type.label.copy(fontSize = 10.sp, color = Sakin.claude, letterSpacing = 1.sp))
+                Text("GUIDE", style = Type.label.copy(fontSize = 10.sp, color = Sakin.accent, letterSpacing = 1.sp))
             }
         }
         Spacer(Modifier.height(4.dp))

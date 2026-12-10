@@ -21,6 +21,7 @@ import app.sakin.launcher.apps.AppRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@Composable
 fun Modifier.glass(shape: Shape = RoundedCornerShape(28.dp)) =
     this.clip(shape).background(Sakin.glass).border(1.dp, Sakin.glassStroke, shape)
 

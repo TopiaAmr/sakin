@@ -78,9 +78,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val rowBg = Color(0xFF141B1E)
-private val deleteRed = Color(0xFFC96A6A)
-
 /**
  * The Inbox page: open Tasks (timed first, by time), then Notes (newest first), then a collapsed Done
  * section. Swipe right completes a Task, swipe left deletes (with Undo). Tap to edit, long-press to share.
@@ -118,7 +115,7 @@ fun InboxScreen(
         items.any { it.isTask && !it.isDone && (it.dueAt ?: 0L) > System.currentTimeMillis() } && !Reminders.canScheduleExact(context)
     }
 
-    Box(modifier.fillMaxSize().background(Sakin.sheet.copy(alpha = 0.72f))) {
+    Box(modifier.fillMaxSize().background(Sakin.page)) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -134,7 +131,7 @@ fun InboxScreen(
 
             if (needsExact) item(key = "exact") {
                 Text(
-                    "Allow exact alarms so reminders ring on time →", style = Type.small.copy(color = Sakin.claude),
+                    "Allow exact alarms so reminders ring on time →", style = Type.small.copy(color = Sakin.accent),
                     modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable {
                         runCatching {
                             context.startActivity(
@@ -183,11 +180,12 @@ fun InboxScreen(
         if (undo != null) {
             Row(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp)).background(Color(0xFF232C30)).padding(start = 18.dp, end = 6.dp),
+                    .clip(RoundedCornerShape(18.dp)).background(Sakin.raised)
+                    .border(1.dp, Sakin.rowStroke, RoundedCornerShape(18.dp)).padding(start = 18.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Deleted", style = Type.body, modifier = Modifier.weight(1f))
-                Text("Undo", style = Type.body.copy(color = Sakin.claude),
+                Text("Undo", style = Type.body.copy(color = Sakin.accent),
                     modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onUndo)
                         .padding(horizontal = 16.dp, vertical = 14.dp))
             }
@@ -239,7 +237,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text("Search", style = Type.body.copy(color = Sakin.inkFaint))
             BasicTextField(
-                query, onChange, singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(Sakin.claude),
+                query, onChange, singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), modifier = Modifier.fillMaxWidth()
             )
         }
@@ -274,7 +272,7 @@ private fun ItemRow(
             val delete = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             Box(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                    .background(if (complete) Sakin.positive.copy(alpha = 0.35f) else if (delete) deleteRed.copy(alpha = 0.45f) else Color.Transparent)
+                    .background(if (complete) Sakin.positive.copy(alpha = 0.35f) else if (delete) Sakin.danger.copy(alpha = 0.45f) else Color.Transparent)
                     .padding(horizontal = 20.dp),
                 contentAlignment = if (complete) Alignment.CenterStart else Alignment.CenterEnd
             ) {
@@ -284,7 +282,8 @@ private fun ItemRow(
         },
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(rowBg)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sakin.row)
+                .border(1.dp, Sakin.rowStroke, RoundedCornerShape(18.dp))
                 .combinedClickable(onClick = onOpen, onLongClick = { shareItem(context, item) })
                 .padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -298,7 +297,7 @@ private fun ItemRow(
                         Modifier.size(22.dp).clip(CircleShape)
                             .then(if (item.isDone) Modifier.background(Sakin.positive) else Modifier.border(1.5.dp, Sakin.inkSoft, CircleShape)),
                         contentAlignment = Alignment.Center
-                    ) { if (item.isDone) Icon(Icons.Rounded.Check, "Reopen", tint = Color.Black, modifier = Modifier.size(15.dp)) }
+                    ) { if (item.isDone) Icon(Icons.Rounded.Check, "Reopen", tint = Sakin.onPositive, modifier = Modifier.size(15.dp)) }
                 }
             } else {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -322,10 +321,10 @@ private fun ItemRow(
                     val overdue = item.isTask && !item.isDone && item.dueAt != null && item.dueAt < now
                     if (item.isTask && !item.isDone) {
                         Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(13.dp),
-                            tint = if (overdue) Sakin.claude else Sakin.inkSoft)
+                            tint = if (overdue) Sakin.accent else Sakin.inkSoft)
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text(sub, style = Type.small.copy(fontSize = 12.sp, color = if (overdue) Sakin.claude else Sakin.inkSoft))
+                    Text(sub, style = Type.small.copy(fontSize = 12.sp, color = if (overdue) Sakin.accent else Sakin.inkSoft))
                 }
             }
             item.recordingPath?.let { RecordingButton(it) }
@@ -345,13 +344,13 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, Str
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF151C1F))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.card)
                 .border(1.dp, Sakin.glassStroke, RoundedCornerShape(28.dp)).padding(22.dp).imePadding()
         ) {
             Text(if (item.isDone) "DONE" else "EDIT", style = Type.label)
             Spacer(Modifier.height(10.dp))
             BasicTextField(
-                text, { text = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.claude),
+                text, { text = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                 modifier = Modifier.fillMaxWidth().height(110.dp)
             )
             Spacer(Modifier.height(10.dp))
@@ -385,13 +384,13 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, Str
                     modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 10.dp))
                 Spacer(Modifier.width(6.dp))
                 Box(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude)
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claudeButton)
                         .alpha(if (text.isBlank()) 0.4f else 1f)
                         .clickable(enabled = text.isNotBlank()) {
                             onSave(kind, text, if (kind == ItemKind.TASK) due else null) // only the edited fields; Done is not touched
                         }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) { Text("Save", style = Type.body) }
+                ) { Text("Save", style = Type.body.copy(color = Sakin.onClaude)) }
             }
         }
     }
@@ -400,9 +399,9 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, Str
 @Composable
 private fun Chip(label: String, highlighted: Boolean, onClick: () -> Unit) {
     Text(
-        label, style = Type.small.copy(color = if (highlighted) Sakin.ink else Sakin.claude),
+        label, style = Type.small.copy(color = if (highlighted) Sakin.ink else Sakin.accent),
         modifier = Modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (highlighted) Sakin.claude.copy(alpha = 0.22f) else Sakin.glass)
+            .background(if (highlighted) Sakin.claude.copy(alpha = 0.22f) else Sakin.control)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)
     )
 }

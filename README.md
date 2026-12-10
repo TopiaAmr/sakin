@@ -20,13 +20,14 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 6. [Voice capture](#voice-capture)
 7. [Next meeting](#next-meeting)
 8. [Quick actions](#quick-actions)
-9. [On-device AI (Gemma)](#on-device-ai-gemma)
-10. [Build, install, set as Home](#build-install-set-as-home)
-11. [Release build and performance](#release-build-and-performance)
-12. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-13. [Privacy](#privacy)
-14. [Known limitations](#known-limitations)
-15. [Project layout](#project-layout)
+9. [Light and dark](#light-and-dark)
+10. [On-device AI (Gemma)](#on-device-ai-gemma)
+11. [Build, install, set as Home](#build-install-set-as-home)
+12. [Release build and performance](#release-build-and-performance)
+13. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
+14. [Privacy](#privacy)
+15. [Known limitations](#known-limitations)
+16. [Project layout](#project-layout)
 
 ---
 
@@ -295,6 +296,16 @@ A row of round buttons under the Claude card. **Long-press the row** to open the
 
 The default set is Scan QR, Pomodoro, Clipboard → Claude and Add expense. **The QR scanner module downloads the first time you use it** (Google Play services), so the first scan needs a network connection.
 
+## Light and dark
+
+`ui/Theme.kt`. Sakin follows the phone's **Light / Dark** setting and switches live, with no restart (the activities handle `uiMode` themselves and Compose recomposes in place).
+
+- **Dark** is the look Sakin always had.
+- **Light** gives the Expenses, Inbox and AI Today pages, the app drawer, search, dialogs, sheets and the Capture pop-up a warm off-white page (`#F6F3EE`), white cards with a thin border, near-black text and a darker terracotta (`#A64825`) for accent text, so text keeps at least 4.5:1 contrast (icons and graphics 3:1). `ThemeContrastTest` checks the main pairs.
+- **Home** always sits on the dark star sky, so the clock, date, labels and app names stay light in both modes. In Light, Home's glass surfaces (Claude card, Quick-action circles, dock and Capture slot) become frosted white with dark text and icons.
+- The status and navigation bar icons turn dark over light pages and the app drawer, and stay light on Home.
+- In code, colours are read as `Sakin.ink`, `Sakin.glass`, ... from the palette in force; use `Sakin.control` for anything nested inside a card and `Sakin.accent` (not `Sakin.claude`) for terracotta text.
+
 ## On-device AI (Gemma)
 
 `expenses/GemmaEngine.kt` uses **LiteRT-LM 0.20.1** with any `*.litertlm` model placed in the app's external files directory. It was tested with **Gemma 4 E2B-it**.
@@ -506,6 +517,6 @@ app/src/main/java/app/sakin/launcher/
 │   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
 │   └── TxnNotifier.kt         new-transaction notification
 └── ui/                        Home, Claude card, drawer, Inbox, voice preview, Next meeting line,
-                               Quick actions row, Expenses, AI Today, editor
+                               Quick actions row, Expenses, AI Today, editor, Theme (light and dark palettes)
 tools/measure.sh               startup / jank / memory measurement
 ```

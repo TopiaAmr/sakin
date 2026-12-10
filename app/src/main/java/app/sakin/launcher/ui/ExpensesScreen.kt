@@ -111,7 +111,7 @@ fun ExpensesScreen(
     val maxCat = byCat.maxOfOrNull { it.value } ?: 1.0
     val list = if (onlyUncategorized) uncategorized else inMonth
 
-    Box(modifier.fillMaxSize().background(Sakin.sheet.copy(alpha = 0.72f))) {
+    Box(modifier.fillMaxSize().background(Sakin.page)) {
         LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
             item {
                 Spacer(Modifier.height(28.dp))
@@ -145,7 +145,7 @@ fun ExpensesScreen(
                         Text("Sakin reads transaction messages on this phone only, and asks you how to file new ones. Nothing is uploaded.",
                             style = Type.small)
                         Spacer(Modifier.height(10.dp))
-                        Text("Allow SMS & notifications →", style = Type.body.copy(color = Sakin.claude))
+                        Text("Allow SMS & notifications →", style = Type.body.copy(color = Sakin.accent))
                     }
                     Spacer(Modifier.height(20.dp))
                 }
@@ -165,7 +165,7 @@ fun ExpensesScreen(
                             else "${uncategorized.size} transactions need you",
                             style = Type.body, modifier = Modifier.weight(1f)
                         )
-                        Text(if (onlyUncategorized) "✕" else "Review →", style = Type.body.copy(color = Sakin.claude))
+                        Text(if (onlyUncategorized) "✕" else "Review →", style = Type.body.copy(color = Sakin.accent))
                     }
                     Spacer(Modifier.height(20.dp))
                 }
@@ -181,7 +181,7 @@ fun ExpensesScreen(
                             Text(egp(amount), style = Type.body.copy(color = Sakin.inkSoft))
                         }
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sakin.glass)) {
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sakin.control)) {
                             Box(Modifier.fillMaxWidth((amount / maxCat).toFloat()).height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(if (cat == Categories.UNCATEGORIZED) Sakin.inkFaint else Sakin.bar))
@@ -203,7 +203,7 @@ fun ExpensesScreen(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(24.dp).size(58.dp)
                 .clip(CircleShape).background(Sakin.claude).clickable { adding = true },
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Rounded.Add, "Add transaction", tint = Sakin.ink) }
+        ) { Icon(Icons.Rounded.Add, "Add transaction", tint = Sakin.onClaude) }
     }
 
     editing?.let { t ->
@@ -256,7 +256,7 @@ private fun MonthStrip(months: List<Pair<Double, Double>>, selected: Int, onSele
             val sel = i == selected
             Column(
                 Modifier.width(40.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (sel) Sakin.glass else androidx.compose.ui.graphics.Color.Transparent)
+                    .background(if (sel) Sakin.control else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { onSelect(i) }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -278,7 +278,7 @@ private fun MonthStrip(months: List<Pair<Double, Double>>, selected: Int, onSele
 private fun AiCard(state: ExpenseState, onRunAi: () -> Unit) {
     Column(Modifier.fillMaxWidth().glass().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AutoAwesome, null, tint = Sakin.claude, modifier = Modifier.width(18.dp))
+            Icon(Icons.Rounded.AutoAwesome, null, tint = Sakin.accent, modifier = Modifier.width(18.dp))
             Spacer(Modifier.width(10.dp))
             Text("On-device AI", style = Type.body, modifier = Modifier.weight(1f))
             Text(if (state.modelInstalled) "Gemma · offline" else "not installed", style = Type.small)
@@ -290,7 +290,7 @@ private fun AiCard(state: ExpenseState, onRunAi: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { if (state.aiTotal == 0) 0f else state.aiDone / state.aiTotal.toFloat() },
-                    modifier = Modifier.fillMaxWidth(), color = Sakin.claude, trackColor = Sakin.glass,
+                    modifier = Modifier.fillMaxWidth(), color = Sakin.accent, trackColor = Sakin.control,
                 )
             }
             !state.modelInstalled -> Text(
@@ -299,7 +299,7 @@ private fun AiCard(state: ExpenseState, onRunAi: () -> Unit) {
             state.pendingAi > 0 -> {
                 Text("${state.pendingAi} messages and merchants it hasn't looked at yet.", style = Type.small)
                 Spacer(Modifier.height(10.dp))
-                Text("Organize with Gemma →", style = Type.body.copy(color = Sakin.claude, fontWeight = FontWeight.Medium),
+                Text("Organize with Gemma →", style = Type.body.copy(color = Sakin.accent, fontWeight = FontWeight.Medium),
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRunAi).padding(vertical = 4.dp))
             }
             else -> Text("Up to date. Anything it wasn't sure about is left for you.", style = Type.small)
@@ -327,7 +327,7 @@ private fun TxnRow(t: Txn, onClick: () -> Unit) {
             Text(
                 listOfNotNull(label, t.foreign, t.sender, date).joinToString("  ·  "),
                 style = Type.small.copy(fontSize = 12.sp,
-                    color = if (t.category == null && !excluded) Sakin.claude.copy(alpha = 0.85f) else Sakin.inkSoft),
+                    color = if (t.category == null && !excluded) Sakin.accent.copy(alpha = if (Sakin.dark) 0.85f else 1f) else Sakin.inkSoft),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

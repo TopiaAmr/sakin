@@ -68,10 +68,10 @@ fun SaveConfirm(
     val shownDue = rolledTo ?: parsed.dueAt
 
     Column(modifier.fillMaxWidth()) {
-        Text(highlighted(text, parsed.pieces), style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(highlighted(text, parsed.pieces, Sakin.claude.copy(alpha = 0.35f)), style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(12.dp))
 
-        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(3.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).padding(3.dp)) {
             listOf(ItemKind.NOTE to "Note", ItemKind.TASK to "Task").forEach { (k, label) ->
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
@@ -87,11 +87,11 @@ fun SaveConfirm(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Tap to ignore the time (the Task is then saved without one).
                 Row(
-                    Modifier.clip(RoundedCornerShape(14.dp)).background(if (keepTime) Sakin.claude.copy(alpha = 0.22f) else Sakin.glass)
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(if (keepTime) Sakin.claude.copy(alpha = 0.22f) else Sakin.control)
                         .clickable { keepTime = !keepTime; passed = false }.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Schedule, null, tint = if (keepTime) Sakin.claude else Sakin.inkFaint, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Schedule, null, tint = if (keepTime) Sakin.accent else Sakin.inkFaint, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         formatDue(context, shownDue, now),
@@ -103,7 +103,7 @@ fun SaveConfirm(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         if (removePhrase) "Time removed from text" else "Take time out of text",
-                        style = Type.small.copy(color = if (removePhrase) Sakin.claude else Sakin.inkSoft),
+                        style = Type.small.copy(color = if (removePhrase) Sakin.accent else Sakin.inkSoft),
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { removePhrase = !removePhrase }
                             .padding(horizontal = 6.dp, vertical = 6.dp)
                     )
@@ -116,7 +116,7 @@ fun SaveConfirm(
             Text(
                 if (shownDue != null) "That time has passed. Moved to the next one; tap Save to keep it, or tap the time to drop it."
                 else "That time has passed. Save to keep the Task without a time.",
-                style = Type.small.copy(color = Sakin.claude)
+                style = Type.small.copy(color = Sakin.accent)
             )
         }
 
@@ -126,7 +126,7 @@ fun SaveConfirm(
                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onBack).padding(horizontal = 14.dp, vertical = 10.dp))
             Spacer(Modifier.width(8.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude)
+                Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claudeButton)
                     .clickable {
                         val tapped = System.currentTimeMillis()
                         val fresh = TimeParser.parse(text, tapped)
@@ -144,20 +144,20 @@ fun SaveConfirm(
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Check, null, tint = Sakin.ink, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Check, null, tint = Sakin.onClaude, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Save", style = Type.body)
+                Text("Save", style = Type.body.copy(color = Sakin.onClaude))
             }
         }
     }
 }
 
-private fun highlighted(text: String, pieces: List<IntRange>): AnnotatedString = buildAnnotatedString {
+private fun highlighted(text: String, pieces: List<IntRange>, mark: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
     var at = 0
     pieces.sortedBy { it.first }.forEach { r ->
         if (r.first < at || r.last >= text.length) return@forEach
         append(text.substring(at, r.first))
-        withStyle(SpanStyle(background = Sakin.claude.copy(alpha = 0.35f))) { append(text.substring(r.first, r.last + 1)) }
+        withStyle(SpanStyle(background = mark)) { append(text.substring(r.first, r.last + 1)) }
         at = r.last + 1
     }
     append(text.substring(at))

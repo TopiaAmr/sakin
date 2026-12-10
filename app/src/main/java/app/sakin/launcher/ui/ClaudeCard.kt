@@ -57,6 +57,7 @@ import kotlin.math.sin
 /** A small hand-drawn spark in Claude's colour (not the official logo). */
 @Composable
 fun ClaudeSpark(modifier: Modifier = Modifier) {
+    val color = Sakin.accent
     Canvas(modifier.size(22.dp)) {
         val c = Offset(size.width / 2, size.height / 2)
         val r = size.minDimension / 2
@@ -64,7 +65,7 @@ fun ClaudeSpark(modifier: Modifier = Modifier) {
             val a = i * (2 * PI / 10) + if (i % 2 == 0) 0.0 else 0.15
             val len = if (i % 2 == 0) r else r * 0.72f
             drawLine(
-                Sakin.claude, c,
+                color, c,
                 Offset(c.x + (len * cos(a)).toFloat(), c.y + (len * sin(a)).toFloat()),
                 strokeWidth = size.minDimension * 0.13f, cap = StrokeCap.Round
             )
@@ -124,7 +125,7 @@ fun ClaudeCard(
         if (confirming && text.isNotBlank()) {
             SaveConfirm(text = text, onSave = saveWithPermission, onBack = { confirming = false })
         } else if (voice.state is VoiceState.Idle || voice.state is VoiceState.Recording) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sakin.glass)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sakin.control)
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -132,7 +133,7 @@ fun ClaudeCard(
                 if (text.isEmpty()) Text("Ask Claude anything…", style = Type.body.copy(color = Sakin.inkFaint))
                 BasicTextField(
                     value = text, onValueChange = { text = it },
-                    textStyle = Type.body, cursorBrush = SolidColor(Sakin.claude),
+                    textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send(text) }),
                     maxLines = 3, modifier = Modifier.fillMaxWidth()
@@ -141,7 +142,7 @@ fun ClaudeCard(
             VoiceMicButton(voice)
             Spacer(Modifier.width(6.dp))
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(Sakin.glass)
+                Modifier.size(40.dp).clip(CircleShape).background(Sakin.control)
                     .clickable(enabled = text.isNotBlank()) { focus.clearFocus(); confirming = true },
                 contentAlignment = Alignment.Center
             ) {
@@ -152,7 +153,7 @@ fun ClaudeCard(
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(Sakin.claude).clickable { send(text) },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Ask Claude", tint = Sakin.ink) }
+            ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Ask Claude", tint = Sakin.onClaude) }
         }
     }
 }
@@ -160,7 +161,7 @@ fun ClaudeCard(
 @Composable
 private fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(34.dp).clip(CircleShape).background(Sakin.glass).clickable(onClick = onClick),
+        Modifier.size(34.dp).clip(CircleShape).background(Sakin.control).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, desc, tint = Sakin.inkSoft, modifier = Modifier.size(18.dp)) }
 }

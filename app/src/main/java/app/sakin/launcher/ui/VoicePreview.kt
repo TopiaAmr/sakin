@@ -57,8 +57,6 @@ import app.sakin.launcher.voice.VoiceItem
 import app.sakin.launcher.voice.VoiceState
 import kotlinx.coroutines.delay
 
-private val recordRed = Color(0xFFD9695F)
-
 /**
  * The 🎙 button for a Voice capture. Tap to start and tap again to stop, or hold to talk and let go to stop.
  * While recording it turns into a stop button.
@@ -67,7 +65,7 @@ private val recordRed = Color(0xFFD9695F)
 fun VoiceMicButton(voice: VoiceCapture, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 40.dp) {
     val recording = voice.state is VoiceState.Recording
     Box(
-        modifier.size(size).clip(CircleShape).background(if (recording) recordRed else Sakin.glass)
+        modifier.size(size).clip(CircleShape).background(if (recording) Sakin.recordRed else Sakin.control)
             .pointerInput(voice) {
                 // Starts on a tap or a long-press, never on touch-down, so a pager swipe that begins on the button
                 // can't open the microphone. Long-press = hold to talk: letting go stops, a cancelled press discards.
@@ -93,7 +91,7 @@ fun VoiceMicButton(voice: VoiceCapture, modifier: Modifier = Modifier, size: and
         Icon(
             if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic,
             if (recording) "Stop recording" else "Voice capture",
-            tint = Sakin.ink, modifier = Modifier.size(size * 0.5f)
+            tint = if (recording) Sakin.onClaude else Sakin.ink, modifier = Modifier.size(size * 0.5f)
         )
     }
 }
@@ -127,14 +125,14 @@ fun VoicePanel(voice: VoiceCapture, onSave: (List<NewItem>) -> Unit, modifier: M
 @Composable
 private fun RecordingMeter(voice: VoiceCapture, modifier: Modifier) {
     Row(modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(recordRed))
+        Box(Modifier.size(10.dp).clip(CircleShape).background(Sakin.recordRed))
         Spacer(Modifier.width(10.dp))
         val s = (voice.elapsedMs / 1000).toInt()
         Text("%d:%02d".format(s / 60, s % 60), style = Type.body)
         Spacer(Modifier.width(14.dp))
         // Level meter: a bar that grows with loudness.
-        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Sakin.glass)) {
-            Box(Modifier.fillMaxWidth(0.04f + 0.96f * voice.level).height(6.dp).clip(RoundedCornerShape(3.dp)).background(recordRed))
+        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Sakin.control)) {
+            Box(Modifier.fillMaxWidth(0.04f + 0.96f * voice.level).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Sakin.recordRed))
         }
         Spacer(Modifier.width(10.dp))
         TextButton("Cancel") { voice.cancel() }
@@ -169,7 +167,7 @@ private fun PermissionAsk(voice: VoiceCapture, denied: Boolean, modifier: Modifi
 @Composable
 private fun TextButton(label: String, accent: Boolean = false, onClick: () -> Unit) {
     Text(
-        label, style = Type.body.copy(color = if (accent) Sakin.claude else Sakin.inkSoft),
+        label, style = Type.body.copy(color = if (accent) Sakin.accent else Sakin.inkSoft),
         modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp)
     )
 }
@@ -239,10 +237,10 @@ fun VoicePreview(
         Text(if (rows.size == 1) "HEARD  ·  1 ITEM" else "HEARD  ·  ${rows.size} ITEMS", style = Type.label)
         Spacer(Modifier.height(10.dp))
         rows.forEachIndexed { i, row ->
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).background(Sakin.glass).padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).background(Sakin.control).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     BasicTextField(
-                        row.text, { rows[i] = row.copy(text = it) }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.claude),
+                        row.text, { rows[i] = row.copy(text = it) }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                         modifier = Modifier.weight(1f).padding(top = 4.dp)
                     )
                     Icon(Icons.Rounded.Close, "Remove", tint = Sakin.inkFaint,
@@ -262,12 +260,12 @@ fun VoicePreview(
                         // The time stands out: it is the part most likely to be misheard.
                         Row(
                             Modifier.weight(1f, fill = false).clip(RoundedCornerShape(14.dp))
-                                .background(if (row.keepDue) Sakin.claude.copy(alpha = 0.28f) else Sakin.glass)
+                                .background(if (row.keepDue) Sakin.claude.copy(alpha = 0.28f) else Sakin.control)
                                 .clickable { rows[i] = row.copy(keepDue = !row.keepDue) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(16.dp), tint = if (row.keepDue) Sakin.claude else Sakin.inkFaint)
+                            Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(16.dp), tint = if (row.keepDue) Sakin.accent else Sakin.inkFaint)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 formatDue(context, row.due, now),
@@ -297,13 +295,13 @@ fun VoicePreview(
             TextButton("Discard") { onDiscard() }
             Spacer(Modifier.width(6.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claude).clickable { save() }
+                Modifier.clip(RoundedCornerShape(16.dp)).background(Sakin.claudeButton).clickable { save() }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Check, null, tint = Sakin.ink, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Check, null, tint = Sakin.onClaude, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Save", style = Type.body)
+                Text("Save", style = Type.body.copy(color = Sakin.onClaude))
             }
         }
     }

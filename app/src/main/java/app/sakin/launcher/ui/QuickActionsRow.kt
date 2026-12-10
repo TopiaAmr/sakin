@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,16 +111,19 @@ fun QuickActionsRow(
             modifier = Modifier.padding(vertical = 14.dp))
         actions.forEach { a ->
             val lit = a == QuickAction.FLASHLIGHT && torchOn
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(if (lit) Sakin.claude else Sakin.glass)
-                    .combinedClickable(
-                        onClick = {
-                            QuickActions.perform(context, a, repo, claude, onQrResult = { qrResult = it }, onAddExpense = onAddExpense)
-                        },
-                        onLongClick = { editing = true },
-                    ),
-                contentAlignment = Alignment.Center
-            ) { Icon(a.icon(torchOn), a.label, tint = Sakin.ink, modifier = Modifier.size(22.dp)) }
+            // Each circle is Home glass: frosted light with dark icons in the light theme.
+            OnGlass {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(if (lit) Sakin.claude else Sakin.glass)
+                        .combinedClickable(
+                            onClick = {
+                                QuickActions.perform(context, a, repo, claude, onQrResult = { qrResult = it }, onAddExpense = onAddExpense)
+                            },
+                            onLongClick = { editing = true },
+                        ),
+                    contentAlignment = Alignment.Center
+                ) { Icon(a.icon(torchOn), a.label, tint = if (lit) Sakin.onClaude else Sakin.ink, modifier = Modifier.size(22.dp)) }
+            }
         }
     }
 
@@ -140,8 +144,14 @@ fun QuickActionsRow(
 @Composable
 private fun SheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.sheet).padding(20.dp)) { content() }
+        // Composed under Home's sky palette; the sheet follows the Light/Dark setting.
+        OnBase {
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.sheetCard)
+                        .border(1.dp, Sakin.rowStroke, RoundedCornerShape(28.dp)).padding(20.dp)
+                ) { content() }
+            }
         }
     }
 }
@@ -172,10 +182,10 @@ private fun QrResultSheet(text: String, onSaveNote: () -> Unit, onDismiss: () ->
 @Composable
 private fun SheetButton(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (primary) Sakin.claude else Sakin.glass)
+        modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(if (primary) Sakin.claudeButton else Sakin.control)
             .clickable(onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
-    ) { Text(label, style = Type.small.copy(color = Sakin.ink), maxLines = 1) }
+    ) { Text(label, style = Type.small.copy(color = if (primary) Sakin.onClaude else Sakin.ink), maxLines = 1) }
 }
 
 @Composable
@@ -208,9 +218,9 @@ private fun QuickActionsEditor(selected: List<QuickAction>, onChange: (List<Quic
                     if (!ok) Text("Not available on this phone", style = Type.small.copy(color = Sakin.inkFaint))
                 }
                 Box(
-                    Modifier.size(24.dp).clip(CircleShape).background(if (on) Sakin.claude else Sakin.glass),
+                    Modifier.size(24.dp).clip(CircleShape).background(if (on) Sakin.claudeButton else Sakin.control),
                     contentAlignment = Alignment.Center
-                ) { if (on) Icon(Icons.Rounded.Check, "Selected", tint = Sakin.ink, modifier = Modifier.size(16.dp)) }
+                ) { if (on) Icon(Icons.Rounded.Check, "Selected", tint = Sakin.onClaude, modifier = Modifier.size(16.dp)) }
             }
         }
         Spacer(Modifier.height(12.dp))

@@ -93,7 +93,7 @@ fun TxnEditor(
     val canSave = status == Status.EXCLUDED || (amount != null && amount > 0)
 
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF151C1F))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.card)
             .border(1.dp, Sakin.glassStroke, RoundedCornerShape(28.dp))
             .verticalScroll(rememberScrollState()).padding(22.dp)
     ) {
@@ -108,7 +108,7 @@ fun TxnEditor(
                     if (amountText.isEmpty()) Text("0", style = Type.big.copy(color = Sakin.inkFaint))
                     BasicTextField(
                         amountText, { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                        textStyle = Type.big, singleLine = true, cursorBrush = SolidColor(Sakin.claude),
+                        textStyle = Type.big, singleLine = true, cursorBrush = SolidColor(Sakin.accent),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -127,7 +127,7 @@ fun TxnEditor(
 
         // Expense / Income / Don't track
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(4.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Sakin.control).padding(4.dp)) {
             listOf(Status.EXPENSE to "Expense", Status.INCOME to "Income", Status.EXCLUDED to "Don't track").forEach { (s, label) ->
                 val selected = status == s
                 Box(
@@ -157,11 +157,11 @@ fun TxnEditor(
                     val label = (c ?: Categories.UNCATEGORIZED) + if (c != null && c == input.suggestion) "  ✦" else ""
                     Box(
                         Modifier.clip(RoundedCornerShape(50))
-                            .background(if (selected) Sakin.ink else Sakin.glass)
+                            .background(if (selected) Sakin.chipOn else Sakin.control)
                             .clickable { category = c }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Text(label, style = Type.body.copy(fontSize = 14.sp, color = if (selected) Color(0xFF151C1F) else Sakin.ink))
+                        Text(label, style = Type.body.copy(fontSize = 14.sp, color = if (selected) Sakin.onChipOn else Sakin.ink))
                     }
                 }
             }
@@ -173,7 +173,7 @@ fun TxnEditor(
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { applyAll = !applyAll }) {
                     Checkbox(applyAll, { applyAll = it },
-                        colors = CheckboxDefaults.colors(checkedColor = Sakin.claude, uncheckedColor = Sakin.inkFaint))
+                        colors = CheckboxDefaults.colors(checkedColor = Sakin.accent, uncheckedColor = Sakin.inkFaint))
                     Text("Always file ${input.merchant} as $category", style = Type.small)
                 }
             }
@@ -181,9 +181,9 @@ fun TxnEditor(
 
         if (input.editableAmount) {
             Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(14.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).padding(14.dp)) {
                 if (note.isEmpty()) Text("Note (optional)", style = Type.body.copy(color = Sakin.inkFaint))
-                BasicTextField(note, { note = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.ink),
+                BasicTextField(note, { note = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
                     modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(10.dp))
@@ -201,13 +201,13 @@ fun TxnEditor(
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier.clip(RoundedCornerShape(50))
-                    .background(if (canSave) Sakin.claude else Sakin.glass)
+                    .background(if (canSave) Sakin.claudeButton else Sakin.control)
                     .clickable(enabled = canSave) {
                         onSave(EditorResult(status, if (status == Status.EXCLUDED) null else category,
                             amount ?: 0.0, note.trim(), time, applyAll))
                     }
                     .padding(horizontal = 22.dp, vertical = 12.dp)
-            ) { Text("Save", style = Type.body.copy(fontWeight = FontWeight.Medium)) }
+            ) { Text("Save", style = Type.body.copy(color = if (canSave) Sakin.onClaude else Sakin.ink, fontWeight = FontWeight.Medium)) }
         }
     }
 
@@ -223,7 +223,7 @@ fun TxnEditor(
 
 @Composable
 private fun Pill(text: String, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(50)).background(Sakin.glass).clickable(onClick = onClick)
+    Box(Modifier.clip(RoundedCornerShape(50)).background(Sakin.control).clickable(onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 8.dp)) {
         Text(text, style = Type.body.copy(fontSize = 14.sp))
     }

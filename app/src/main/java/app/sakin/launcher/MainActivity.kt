@@ -46,6 +46,8 @@ import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.ui.HomeScreen
 import app.sakin.launcher.ui.InboxScreen
 import app.sakin.launcher.ui.SakinTheme
+import app.sakin.launcher.ui.SystemBarIcons
+import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -181,6 +183,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             pager.animateScrollToPage(PAGE_INBOX)
         }
     }
+    // Status and navigation bar icons: dark only where the screen behind them is a light page (light theme, any page but
+    // Home, or the app drawer); Home sits on the dark star sky in both themes.
+    SystemBarIcons(darkIcons = !isSystemInDarkTheme() && (drawerOpen || pager.currentPage != PAGE_HOME))
     val scope = rememberCoroutineScope()
     BackHandler(enabled = drawerOpen || pager.currentPage != PAGE_HOME) {
         if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(PAGE_HOME) }
