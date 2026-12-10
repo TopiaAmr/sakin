@@ -38,4 +38,11 @@ class DoubleTapTrackerTest {
         assertTrue(t.onTap(100, 150, 0f, 0f))
         assertFalse(t.onTap(200, 250, 0f, 0f))
     }
+
+    @Test fun reset_betweenTaps_breaksThePair() {
+        val t = tracker()
+        assertFalse(t.onTap(0, 50, 0f, 0f))
+        t.reset() // a consumed press (a button tap) happened in between
+        assertFalse(t.onTap(150, 200, 0f, 0f))
+    }
 }

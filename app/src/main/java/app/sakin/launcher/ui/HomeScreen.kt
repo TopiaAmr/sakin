@@ -17,7 +17,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -122,11 +129,16 @@ fun HomeScreen(
     var appsVisible by remember { mutableStateOf(prefs.getBoolean(PREF_APPS_VISIBLE, false)) }
     // The one-time hint: pending until it has been shown once (or the user toggles), then never again.
     var hintPending by remember { mutableStateOf(!appsVisible && !prefs.getBoolean(PREF_HINT_SHOWN, false)) }
+    // Counts the 4 s only while Home is the visible page AND the activity is resumed; leaving earlier cancels the
+    // wait and the hint (not yet marked as shown) comes back next time.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(homeVisible) {
         if (homeVisible && hintPending) {
-            prefs.edit().putBoolean(PREF_HINT_SHOWN, true).apply()
-            delay(4_000L)
-            hintPending = false
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(4_000L)
+                prefs.edit().putBoolean(PREF_HINT_SHOWN, true).apply()
+                hintPending = false
+            }
         }
     }
     val view = LocalView.current
@@ -143,20 +155,17 @@ fun HomeScreen(
     // Everything on Home that sits straight on the sky keeps the light-on-dark palette in both themes. The glass
     // surfaces (Claude card, Quick-action circles, dock) switch to the theme's own palette with OnGlass.
     CompositionLocalProvider(LocalSakin provides SakinDark) {
-    Column(
-        modifier.fillMaxSize()
-            .doubleTapOnEmptySpace { toggleAppsNow() }
-            // TalkBack cannot double-tap on empty space, so the toggle is also a custom action (here and on the clock).
-            .semantics { customActions = listOf(CustomAccessibilityAction(toggleLabel) { toggleAppsNow(); true }) }
-            .statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)
-    ) {
+    Box(modifier.fillMaxSize().doubleTapOnEmptySpace { toggleAppsNow() }) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)) {
         Spacer(Modifier.height(28.dp))
         Text(
             time, style = Type.clock,
             // Tap: alarms. Long-press: switch between the living background and the system wallpaper.
             modifier = Modifier.combinedClickable(noRipple, null, onLongClick = onToggleBackground) {
                 context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.semantics { customActions = listOf(CustomAccessibilityAction(toggleLabel) { toggleAppsNow(); true }) }
+            }
+                // TalkBack cannot double-tap on empty space, so the toggle is also a custom action on the clock.
+                .semantics { customActions = listOf(CustomAccessibilityAction(toggleLabel) { toggleAppsNow(); true }) }
         )
         Text(
             "$date  ·  $greeting", style = Type.date,
@@ -174,9 +183,10 @@ fun HomeScreen(
             TodaySection(today, now, onCompleteTask, onOpenInbox)
         }
         Spacer(Modifier.height(if (today.isEmpty()) 20.dp else 14.dp))
-        OnGlass { ClaudeCard(state.claude, repo, onSaveItem = onSaveItem) }
+        // Non-interactive surfaces below swallow the press (consumeDown) so a double-tap on them is not "empty space".
+        Box(Modifier.consumeDown()) { OnGlass { ClaudeCard(state.claude, repo, onSaveItem = onSaveItem) } }
         Spacer(Modifier.height(10.dp))
-        QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem)
+        Box(Modifier.consumeDown()) { QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem) }
 
         Spacer(Modifier.weight(1f))
 
@@ -187,7 +197,7 @@ fun HomeScreen(
             exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it / 5 } + shrinkVertically(tween(220), Alignment.Bottom),
         ) {
             Column {
-            Text("FOR NOW", style = Type.label)
+            Text("FOR NOW", style = Type.label, modifier = Modifier.consumeDown())
             Spacer(Modifier.height(10.dp))
             if (!state.usageGranted) {
                 Text(
@@ -207,22 +217,25 @@ fun HomeScreen(
             state.smart.take(appCount).forEach { app -> SmartRow(app, repo) }
             }
         }
-        // One-time hint where "For now" was; fades after ~4 s (see the LaunchedEffect above) and never returns.
-        AnimatedVisibility(
-            visible = hintPending && !appsVisible,
-            enter = fadeIn(tween(500)),
-            exit = fadeOut(tween(700)),
-        ) {
-            Text("Double-tap to show apps  ·  swipe down to search", style = Type.small.copy(color = Sakin.inkFaint))
-        }
-
         Spacer(Modifier.height(16.dp))
-        OnGlass { Dock(state.dock, repo, appsVisible) }
+        Dock(state.dock, repo, appsVisible)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sakin.inkFaint))
         }
         Spacer(Modifier.height(10.dp))
+    }
+    // One-time hint where "For now" was. An overlay, so it takes no layout space (nothing can jump); it sits 120 dp
+    // above the bottom inset: 16 gap + 80 dock + 10 + 4 gesture bar + 10. Gone at once on a toggle, otherwise it
+    // fades after ~4 s (see the LaunchedEffect above).
+    AnimatedVisibility(
+        visible = hintPending && !appsVisible,
+        modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 120.dp),
+        enter = fadeIn(tween(500)),
+        exit = if (appsVisible) ExitTransition.None else fadeOut(tween(700)),
+    ) {
+        Text("Double-tap to show apps  ·  swipe down to search", style = Type.small.copy(color = Sakin.inkFaint))
+    }
     }
     }
 }
@@ -244,7 +257,7 @@ private fun TodaySection(tasks: List<Item>, now: Long, onComplete: (Item) -> Uni
     )
     val startOfToday = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().consumeDown()) {
         Text("TODAY", style = Type.label, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpenInbox))
         Spacer(Modifier.height(4.dp))
         tasks.forEach { t ->
@@ -293,49 +306,63 @@ private fun SmartRow(app: AppEntry, repo: AppRepository) {
  * Five equal slots; each has a touch area up to 56 dp wide and a disc of 6/7 of it (48 dp at full size), so on a
  * 384 dp screen nothing changes size, and below 352 dp the discs shrink a little and stay circles.
  *
- * With the apps hidden the bar is a pill around Capture alone, centred: 16 dp plus one slot wide, so the Capture
- * button ends up exactly in the middle. The bar is always 80 dp tall (12 + 56 + 12), hidden or not, so it never
- * moves relative to the gesture bar. The full-width row is laid out at its full width the whole time and only
- * clipped by the shrinking bar, so the apps are revealed (and fade) rather than squeezed.
+ * Geometry. F = full bar width, S = one slot = (F - 16 dp) / 5, the row has 8 dp side padding. The row is always laid
+ * out F wide and placed with its RIGHT edge on the bar's right edge, so Capture (the last slot) sits in
+ * [W - 8 - S, W - 8] for a bar of width W. The hidden pill is W = 16 dp + S: Capture then spans [8, 8 + S], exactly
+ * centred, and fully inside. As W grows to F the apps are uncovered from the left and Capture slides to the right end.
+ * The bar is always 80 dp tall (12 + 56 + 12), so it never moves relative to the gesture bar.
+ * W and the offset are computed in the layout phase and the fade in the draw phase, so the animation does not
+ * recompose anything per frame.
  */
 @Composable
 private fun Dock(apps: List<AppEntry>, repo: AppRepository, appsVisible: Boolean) {
     val context = LocalContext.current
-    val t by animateFloatAsState(if (appsVisible) 1f else 0f, tween(280), label = "dockApps")
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val full = maxWidth
-        val pill = 16.dp + (full - 16.dp) / 5
-        Box(Modifier.width(pill + (full - pill) * t).glass(RoundedCornerShape(32.dp))) {
-            Row(
-                Modifier.requiredWidth(full).align(Alignment.CenterEnd).padding(vertical = 12.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (appsVisible || t > 0f) {
-                    apps.forEach { app ->
-                        DockSlot(Modifier.weight(1f).graphicsLayer { alpha = t }, onClick = { repo.launch(app) }) {
-                            AppIcon(app, repo, Dp.Unspecified, Modifier.fillMaxSize(0.857f), app.label)
-                        }
-                    }
-                    // Fewer than four apps: keep Capture right-most.
-                    if (apps.size < 4) Spacer(Modifier.weight((4 - apps.size).toFloat()))
-                } else {
-                    Spacer(Modifier.weight(4f))
+    val t = animateFloatAsState(if (appsVisible) 1f else 0f, tween(280), label = "dockApps")
+    // Recomposes only when the apps are first needed or finally gone, not per frame.
+    val appsComposed by remember { derivedStateOf { t.value > 0f } }
+    val sidePad = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .glass(RoundedCornerShape(32.dp))
+                .consumeDown()
+                .layout { measurable, constraints ->
+                    val full = constraints.maxWidth
+                    val slot = (full - sidePad) / 5
+                    val pill = sidePad + slot
+                    val w = pill + ((full - pill) * t.value).toInt()
+                    val placeable = measurable.measure(Constraints(full, full, 0, constraints.maxHeight))
+                    layout(w, placeable.height) { placeable.place(w - full, 0) } // right edge on the bar's right edge
                 }
-                // Not an app: fixed, never removable or draggable. Tap: Capture pop-up. Long-press: opens it already recording.
-                CaptureSlot(
-                    onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
-                    onHold = { context.startActivity(CaptureActivity.intent(context, startVoice = true)) },
-                )
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (appsVisible || appsComposed) {
+                apps.forEach { app ->
+                    // Not tappable once hiding starts, while still fading out.
+                    DockSlot(Modifier.weight(1f).graphicsLayer { alpha = t.value }, enabled = appsVisible, onClick = { repo.launch(app) }) {
+                        AppIcon(app, repo, Dp.Unspecified, Modifier.fillMaxSize(0.857f), app.label)
+                    }
+                }
+                // Fewer than four apps: keep Capture right-most.
+                if (apps.size < 4) Spacer(Modifier.weight((4 - apps.size).toFloat()))
+            } else {
+                Spacer(Modifier.weight(4f))
             }
+            // Not an app: fixed, never removable or draggable. Tap: Capture pop-up. Long-press: opens it already recording.
+            CaptureSlot(
+                onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
+                onHold = { context.startActivity(CaptureActivity.intent(context, startVoice = true)) },
+            )
         }
     }
 }
 
 /** One dock slot: an equal share of the row, with a round touch area of at most 56 dp. */
 @Composable
-private fun DockSlot(modifier: Modifier, onClick: () -> Unit, icon: @Composable () -> Unit) {
+private fun DockSlot(modifier: Modifier, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) {
     Box(modifier.height(56.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.widthIn(max = 56.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) { icon() }
+        Box(Modifier.widthIn(max = 56.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) { icon() }
     }
 }
 
@@ -383,7 +410,9 @@ private fun Modifier.doubleTapOnEmptySpace(onDouble: () -> Unit): Modifier = poi
         slopPx = 100.dp.toPx(),
     )
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = true)
+        val down = awaitFirstDown(requireUnconsumed = false)
+        // A press something took (a button, a consumeDown surface) between two taps breaks the pair.
+        if (down.isConsumed) { tracker.reset(); return@awaitEachGesture }
         var upTime = -1L
         while (true) {
             val event = awaitPointerEvent()
@@ -399,4 +428,13 @@ private fun Modifier.doubleTapOnEmptySpace(onDouble: () -> Unit): Modifier = poi
             if (tracker.onTap(down.uptimeMillis, upTime, down.position.x, down.position.y)) onDouble()
         } else tracker.reset()
     }
+}
+
+/**
+ * Marks a non-interactive surface (card background, label, dock glass) as "not empty space": consumes only the DOWN
+ * event, in the Main pass after the children have had theirs. Moves and the up are untouched, so SwipeGesture (which
+ * reads the gesture with requireUnconsumed = false) and the pager's drag still see and act on a swipe that starts here.
+ */
+private fun Modifier.consumeDown(): Modifier = pointerInput(Unit) {
+    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
 }
