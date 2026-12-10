@@ -1,6 +1,7 @@
 package app.sakin.launcher.search
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /** Decides whether a finished touch on Home is a deliberate vertical swipe. Pure, so the thresholds are tested. */
 object SwipeGesture {
@@ -25,5 +26,38 @@ object SwipeGesture {
             abs(dy) >= FLICK_MIN_TRAVEL_DP * density && abs(dy) >= VERTICAL_RATIO * abs(dx) && (vy > 0) == (dy > 0)
         if (!far && !flick) return Result.NONE
         return if (dy > 0) Result.DOWN else Result.UP
+    }
+
+    /** Once a gesture is [DirectionLock] vertical the direction is settled, so only the length (or speed) matters. */
+    const val LOCKED_DISTANCE_DP = 48f
+    const val LOCKED_FLICK_SPEED_DP_PER_S = 800f
+    /** A locked flick still has to travel this far, so a touch jitter is not a swipe. */
+    const val LOCKED_FLICK_MIN_TRAVEL_DP = 16f
+
+    /** For a gesture already locked vertical: [dy] is the total vertical travel, [vy] the release velocity (px, px/s). */
+    fun classifyLocked(dy: Float, vy: Float, density: Float): Result {
+        val far = abs(dy) >= LOCKED_DISTANCE_DP * density
+        val flick = abs(vy) >= LOCKED_FLICK_SPEED_DP_PER_S * density &&
+            abs(dy) >= LOCKED_FLICK_MIN_TRAVEL_DP * density && (vy > 0) == (dy > 0)
+        if (!far && !flick) return Result.NONE
+        return if (dy > 0) Result.DOWN else Result.UP
+    }
+}
+
+/**
+ * Decides once per gesture whether a drag on Home is vertical (Search / drawer) or horizontal (the pager). Pure.
+ * The first time the travel passes touch slop it looks at the angle: within about 55 degrees of vertical
+ * (|dy| >= 0.7 |dx|) is vertical, otherwise horizontal. The answer never changes afterwards, so a horizontal start that
+ * turns vertical stays horizontal, and the other way round.
+ */
+object DirectionLock {
+    enum class Lock { UNDECIDED, VERTICAL, HORIZONTAL }
+
+    const val VERTICAL_RATIO = 0.7f
+
+    fun decide(current: Lock, dx: Float, dy: Float, slopPx: Float): Lock {
+        if (current != Lock.UNDECIDED) return current
+        if (hypot(dx, dy) <= slopPx) return Lock.UNDECIDED
+        return if (abs(dy) >= VERTICAL_RATIO * abs(dx)) Lock.VERTICAL else Lock.HORIZONTAL
     }
 }

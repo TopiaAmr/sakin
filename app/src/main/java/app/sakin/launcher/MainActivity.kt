@@ -41,6 +41,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import app.sakin.launcher.search.SwipeGesture
+import app.sakin.launcher.search.DirectionLock
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -230,6 +235,50 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             Brush.verticalGradient(listOf(Color(0x99000000), Color(0x33000000), Color(0x22000000), Color(0xAA000000)))
         )
     ) {
+        // Direction lock (Home only): a parent of the pager sees every drag first (Initial pass) and decides once whether
+        // it is vertical (Search / drawer: the moves are consumed so the pager never starts) or horizontal (left alone).
+        // The pager itself is a little less eager horizontally: touch slop x 1.5 for it and its pages.
+        val baseConfig = LocalViewConfiguration.current
+        val pagerConfig = remember(baseConfig) {
+            object : ViewConfiguration by baseConfig { override val touchSlop: Float get() = baseConfig.touchSlop * 1.5f }
+        }
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            val slop = viewConfiguration.touchSlop
+            val longPress = viewConfiguration.longPressTimeoutMillis
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (pager.currentPage != PAGE_HOME || pager.isScrollInProgress) return@awaitEachGesture
+                val velocity = VelocityTracker()
+                velocity.addPosition(down.uptimeMillis, down.position)
+                var lock = DirectionLock.Lock.UNDECIDED
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.size > 1) break // a second finger: not ours
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    velocity.addPosition(change.uptimeMillis, change.position)
+                    val d = change.position - down.position
+                    if (lock == DirectionLock.Lock.UNDECIDED) {
+                        lock = DirectionLock.decide(lock, d.x, d.y, slop)
+                        // Held still past long-press time before moving: a long-press drag (clock, text selection), not a swipe.
+                        if (lock != DirectionLock.Lock.UNDECIDED && change.uptimeMillis - down.uptimeMillis >= longPress) break
+                    }
+                    if (lock == DirectionLock.Lock.HORIZONTAL) break // the pager's
+                    if (lock == DirectionLock.Lock.VERTICAL) {
+                        if (change.pressed) change.consume()
+                        else {
+                            val v = velocity.calculateVelocity()
+                            when (SwipeGesture.classifyLocked(d.y, v.y, density)) {
+                                SwipeGesture.Result.UP -> drawerOpen = true
+                                SwipeGesture.Result.DOWN -> searchOpen = true
+                                SwipeGesture.Result.NONE -> Unit
+                            }
+                            break
+                        }
+                    } else if (!change.pressed) break // a tap
+                }
+            }
+        }) {
+        CompositionLocalProvider(LocalViewConfiguration provides pagerConfig) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             when (page) {
                 PAGE_EXPENSES -> ExpensesScreen(
@@ -274,39 +323,10 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onToggleBackground = {
                         livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
                     },
-                    modifier = Modifier.pointerInput(Unit) {
-                        // Up opens the drawer, down opens Search. Deliberate vertical swipes only (see SwipeGesture).
-                        val slop = viewConfiguration.touchSlop
-                        val longPress = viewConfiguration.longPressTimeoutMillis
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val velocity = VelocityTracker()
-                            velocity.addPosition(down.uptimeMillis, down.position)
-                            var held = false
-                            var moved = false
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.isConsumed) break // a child (scroll, long-press) took it
-                                velocity.addPosition(change.uptimeMillis, change.position)
-                                if (!moved && (change.position - down.position).getDistance() > slop) {
-                                    moved = true
-                                    held = change.uptimeMillis - down.uptimeMillis >= longPress
-                                }
-                                if (!change.pressed) {
-                                    val d = change.position - down.position
-                                    val v = velocity.calculateVelocity()
-                                    when (SwipeGesture.classify(d.x, d.y, v.x, v.y, density, held)) {
-                                        SwipeGesture.Result.UP -> drawerOpen = true
-                                        SwipeGesture.Result.DOWN -> searchOpen = true
-                                        SwipeGesture.Result.NONE -> Unit
-                                    }
-                                    break
-                                }
-                            }
-                        }
-                    }
                 )
             }
+        }
+        }
         }
 
         AnimatedVisibility(

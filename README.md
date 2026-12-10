@@ -300,7 +300,7 @@ The default set is Scan QR, Pomodoro, Clipboard → Claude and Add expense. **Th
 
 ## Search
 
-Swipe down on Home (a deliberate vertical swipe of about 72 dp, or a quick vertical flick; a long-press drag does not count). A search bar floats near the top over a dimmed Home, the keyboard opens at once, and results appear after you stop typing for about 120 ms. **Back**, a swipe up, a tap on the dim area or opening a result closes it and clears the query. It opens from Home only, and it is not a button.
+Swipe down on Home (a pull that starts within about 55 degrees of vertical, 48 dp or a quick flick; a long-press drag does not count. Once a drag is vertical the pager never pages, so a slightly diagonal thumb pull is fine). A search bar floats near the top over a dimmed Home, the keyboard opens at once, and results appear after you stop typing for about 120 ms. **Back**, a swipe up, a tap on the dim area or opening a result closes it and clears the query. It opens from Home only, and it is not a button.
 
 Results come in groups. The single best match across all of them is the **Top hit**, shown large; **Enter / Go** on the keyboard opens it (with no Top hit, it searches Google).
 
