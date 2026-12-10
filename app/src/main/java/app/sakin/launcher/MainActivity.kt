@@ -142,6 +142,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val items by itemsVm.items.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
     var drawerOpen by remember { mutableStateOf(false) }
+    // Quick action "Add expense": set until the Expenses page has opened its add form.
+    var openAddExpense by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val context = LocalContext.current
 
@@ -199,6 +201,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onRunAi = vm::runAi,
                     onEdit = vm::saveEdit,
                     onAdd = vm::addManual,
+                    openAdd = openAddExpense,
+                    onOpenAddHandled = { openAddExpense = false },
                 )
                 PAGE_INBOX -> InboxScreen(
                     items = items,
@@ -215,6 +219,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onCompleteTask = { itemsVm.setDone(it, true) },
                     onOpenInbox = { scope.launch { pager.animateScrollToPage(PAGE_INBOX) } },
                     onSaveItem = itemsVm::save,
+                    onAddExpense = { openAddExpense = true; scope.launch { pager.animateScrollToPage(PAGE_EXPENSES) } },
                     onToggleBackground = {
                         livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
                     },

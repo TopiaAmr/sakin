@@ -62,6 +62,8 @@ fun HomeScreen(
     onCompleteTask: (Item) -> Unit = {},
     onOpenInbox: () -> Unit = {},
     onSaveItem: (NewItem) -> Unit = {},
+    /** Quick action "Add expense": the host scrolls to Expenses and opens its add form. */
+    onAddExpense: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -99,14 +101,16 @@ fun HomeScreen(
                 }
             }
         )
-        // (Stage B2: the Next meeting line goes here, between the date and Today.)
+        NextMeetingLine()
         val today = remember(items, now) { todayTasks(items, now) }
         if (today.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             TodaySection(today, now, onCompleteTask, onOpenInbox)
         }
-        Spacer(Modifier.height(if (today.isEmpty()) 28.dp else 18.dp))
+        Spacer(Modifier.height(if (today.isEmpty()) 20.dp else 14.dp))
         ClaudeCard(state.claude, repo, onSaveItem = onSaveItem)
+        Spacer(Modifier.height(10.dp))
+        QuickActionsRow(repo, state.claude, onAddExpense = onAddExpense, onSaveItem = onSaveItem)
 
         Spacer(Modifier.weight(1f))
 
@@ -121,10 +125,10 @@ fun HomeScreen(
                 }
             )
         }
-        // Today takes room; show fewer suggested apps so the dock never gets pushed off screen.
-        state.smart.take((6 - today.size).coerceAtLeast(3)).forEach { app -> SmartRow(app, repo) }
+        // Next meeting, Quick actions and Today take room; show fewer suggested apps so the dock never gets pushed off screen.
+        state.smart.take((4 - today.size).coerceAtLeast(1)).forEach { app -> SmartRow(app, repo) }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         Dock(state.dock, repo)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

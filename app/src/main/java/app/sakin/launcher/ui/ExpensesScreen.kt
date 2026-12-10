@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,11 +68,15 @@ fun ExpensesScreen(
     onEdit: (Txn, EditorResult) -> Unit,
     onAdd: (EditorResult) -> Unit,
     modifier: Modifier = Modifier,
+    /** Set by the host (Quick action "Add expense") to open the add form; [onOpenAddHandled] clears it. */
+    openAdd: Boolean = false,
+    onOpenAddHandled: () -> Unit = {},
 ) {
     var monthOffset by remember { mutableIntStateOf(0) }
     var onlyUncategorized by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
+    LaunchedEffect(openAdd) { if (openAdd) { adding = true; onOpenAddHandled() } }
 
     val now = Calendar.getInstance()
     fun monthIndex(ts: Long) = Calendar.getInstance().apply { timeInMillis = ts }
