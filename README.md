@@ -36,17 +36,17 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 
 | Area | What it does |
 |---|---|
-| **Home** | Large clock and date with a greeting. Tap the clock to open alarms. **Long-press the clock** to turn the living background on or off. |
+| **Home** | Large clock and date with a greeting. Tap the clock to open alarms. **Long-press the clock** to turn the living background on or off. Home is clean by default: the apps below are hidden until you **double-tap empty space** (anywhere that is not a button, card, the clock or the date); double-tap again to hide them. The choice is remembered, with a light tick and a fade. The first time, a short hint says so and fades after about 4 seconds. TalkBack gets the same toggle as a custom action, **Show apps / Hide apps**. |
 | **Claude card** | Type a question and send it to the Claude app. One button pastes from the clipboard, another opens Claude directly. The bookmark button saves what you typed to the Inbox (see Capture below). |
-| **For now** | Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
-| **Dock** | Phone, WhatsApp, Maps and Camera, then the round **Capture** slot at the right end. |
+| **For now** | Hidden by default (double-tap empty Home space to show). Six apps ranked by your own usage at this hour (`UsageStatsManager`, needs *Usage access*). |
+| **Dock** | The bar always shows the round **Capture** slot. With apps shown it also holds Phone, WhatsApp, Maps and Camera, Capture at the right end; hidden (the default), the bar shrinks to a small centred pill around Capture. Find apps with Search (swipe down) or the drawer (swipe up). |
 | **Search** | **Swipe down on Home** for a Spotlight-style panel: apps, contacts, Notes and Tasks, phone settings, Maps, a calculator and conversions, then Google and Ask Claude. The system's own swipe from the top edge still opens notifications. See [Search](#search). |
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Pages** | Four pages, left to right: **Expenses \| Inbox \| Home \| AI Today**. Home is the start page. |
 | **Expenses** | Two swipes right from Home. A full SMS-based money view; see [Expenses](#expenses). |
 | **Inbox** | One swipe right from Home. Every Item you saved: open Tasks, Notes and a collapsed Done list, with search; see [Capture & Tasks](#capture--tasks). |
 | **AI Today** | Swipe left from Home. The latest AI news and quick Medium tutorials; see [AI Today](#ai-today). |
-| **Capture button** | The fifth slot of the Home dock, right-most: a round glass circle with a note-add icon in the accent colour, so it does not look like an app. Tap opens the Capture pop-up; long-press starts a Voice capture. It is fixed: it cannot be moved or removed. |
+| **Capture button** | The fifth slot of the Home dock (right-most when apps are shown, centred alone when hidden): a round glass circle with a note-add icon in the accent colour, so it does not look like an app. Tap opens the Capture pop-up; long-press starts a Voice capture. It is fixed: it cannot be moved or removed. |
 | **Capture** | Save what you type as an Item: the **Save** button on the Claude card, or the **Capture** Quick Settings tile. Tap the tile for the text pop-up; **long-press it for a Voice capture**. To add the tile: swipe down twice → pencil (edit) → drag **Capture** into your tiles. See [Capture & Tasks](#capture--tasks). |
 | **Voice capture** | Speak in Egyptian Arabic, English or both; Gemma on the phone turns it into Items you check before saving. See [Voice capture](#voice-capture). |
 | **Tasks & reminders** | A Task with a time rings at that time with **Done** and **Snooze 1h**. Reminders survive a reboot. |
