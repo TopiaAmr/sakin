@@ -57,6 +57,14 @@ The moon shows its real phase. A faint band of light crosses the sky.
 
 Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. To change the words, edit `WORDS` in `LivingBackground.kt`.
 
+**The solar system.** Behind the words, a tilted solar system turns around a soft warm Sun:
+
+- All eight planets are shown in their real order. Earth has its moon and Saturn has its ring.
+- One Earth year takes 22 seconds. The other planets keep their real speed ratios, softened by a square root so Neptune still visibly moves (about 4.7 minutes per orbit).
+- Planets behind the Sun are drawn smaller and dimmer than those in front, and each one is shaded on the side away from the Sun.
+- Orbit rings are faint, a little stronger at night. Cloud and dust dim the whole system.
+- It replaces the old time-of-day sun glow; the moon still rises at night.
+
 **How weather changes the scene:**
 
 | Weather (Open-Meteo, WMO codes) | On screen |
@@ -288,7 +296,7 @@ app/src/main/java/app/sakin/launcher/
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
 ├── ambient/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
-│   └── LivingBackground.kt    the star sky that writes "Topia" / "Asia"
+│   └── LivingBackground.kt    star sky, solar system, "Topia" / "Asia"
 ├── apps/                      installed apps, usage ranking
 ├── expenses/
 │   ├── SmsParser.kt           bank SMS → transactions (Arabic + English)

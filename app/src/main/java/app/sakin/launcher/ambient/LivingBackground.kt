@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
@@ -319,16 +320,10 @@ private fun DrawScope.drawLive(t: Float, f: Frame, s: Seeds, glow: ImageBitmap, 
         drawCircle(ink.copy(alpha = f.starVis * tw * 0.9f), 1.1f * d, Offset(st[0] * w, st[1] * h * 0.9f))
     }
 
-    // Sun: a soft warm orb (no hard disc, so it never competes with the UI); moon at night.
-    if (f.elev > -0.1f) {
-        val lowSun = (1f - f.elev * 2.5f).coerceIn(0f, 1f)
-        val col = lerp(Color(0xFFF2D2B0), claude, 0.3f + 0.7f * lowSun)
-        val vis = (1f - f.overcast * 1.3f).coerceIn(0.15f, 1f) * (1f - f.dust * 0.6f) * ((f.elev + 0.1f) * 8f).coerceIn(0f, 1f)
-        sprite(glow, f.orb, 90 * d, col, 0.35f * vis)
-        sprite(glow, f.orb, 26 * d, col, 0.8f * vis)
-    }
+    // The solar system's Sun is the sun now; the moon still rises at night.
     if (f.night > 0.02f) drawMoon(f, moonClip, glow)
 
+    drawSolarSystem(t, f, glow)
     drawName(t, f, s, glow)
 
     // Clouds drifting with the wind.
@@ -454,5 +449,73 @@ private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) 
         val fade = (pen * 12f).coerceAtMost(1f) * ((1f - pen) * 12f).coerceAtMost(1f)
         sprite(glow, p, 34 * d, claude, 0.7f * fade * vis)
         sprite(glow, p, 10 * d, ink, 0.9f * fade * vis)
+    }
+}
+
+// ---- the solar system ----------------------------------------------------------------------
+
+/** radius (× screen width), size (dp), period (years), colour, start angle. */
+private class Planet(val orbit: Float, val size: Float, val years: Float, val color: Color, val phase: Float, val ring: Boolean = false, val moon: Boolean = false)
+
+private val PLANETS = listOf(
+    Planet(0.13f, 1.6f, 0.241f, Color(0xFFB9B2A8), 0.4f),                // Mercury
+    Planet(0.19f, 2.4f, 0.615f, Color(0xFFE8D2A6), 2.1f),                // Venus
+    Planet(0.26f, 2.6f, 1.0f, Color(0xFF6FA8DC), 4.0f, moon = true),     // Earth
+    Planet(0.33f, 2.0f, 1.881f, Color(0xFFD26B4B), 1.2f),                // Mars
+    Planet(0.47f, 5.0f, 11.86f, Color(0xFFD8B48C), 5.3f),                // Jupiter
+    Planet(0.62f, 4.2f, 29.46f, Color(0xFFE6CF9A), 3.0f, ring = true),   // Saturn
+    Planet(0.78f, 3.2f, 84.0f, Color(0xFF9FD8E0), 0.9f),                 // Uranus
+    Planet(0.93f, 3.1f, 164.8f, Color(0xFF5D7FE0), 2.6f),                // Neptune
+)
+
+/** Seconds for one Earth year on screen; other planets keep their real ratios, softened by √. */
+private const val EARTH_YEAR_S = 22f
+private const val TILT_Y = 0.28f       // how flat the orbital plane looks
+private const val PLANE_DEG = -11f     // the plane leans a little
+
+/**
+ * A tilted solar system centred behind the words: faint orbit rings, a warm Sun, and the planets
+ * at their real order and relative speeds. Planets behind the Sun are smaller and dimmer.
+ */
+private fun DrawScope.drawSolarSystem(t: Float, f: Frame, glow: ImageBitmap) {
+    val w = f.w; val h = f.h; val d = f.density
+    val c = Offset(w * 0.5f, h * 0.468f)
+    val vis = (1f - f.overcast * 0.7f).coerceIn(0.25f, 1f) * (1f - f.dust * 0.5f)
+    val ringCol = lerp(ink, f.mid, 0.3f)
+    rotate(PLANE_DEG, c) {
+        // Orbits.
+        for (p in PLANETS) {
+            val rx = p.orbit * w; val ry = rx * TILT_Y
+            drawOval(ringCol.copy(alpha = (0.05f + 0.05f * f.night) * vis), Offset(c.x - rx, c.y - ry), Size(rx * 2, ry * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(0.8f * d))
+        }
+        // Back half first, then the Sun, then the front half.
+        for (front in listOf(false, true)) {
+            if (front) {
+                // Kept soft: the word is written right over it.
+                sprite(glow, c, 70 * d, claude, 0.12f * vis)
+                sprite(glow, c, 18 * d, Color(0xFFF6C98E), 0.45f * vis)
+                drawCircle(Color(0xFFFFE3B8).copy(alpha = 0.7f * vis), 3.4f * d, c)
+            }
+            for (p in PLANETS) {
+                val ang = p.phase + t * TAU / (EARTH_YEAR_S * kotlin.math.sqrt(p.years))
+                val depth = sin(ang) // +1 nearest the viewer
+                if ((depth >= 0f) != front) continue
+                val rx = p.orbit * w
+                val pos = Offset(c.x + cos(ang) * rx, c.y + sin(ang) * rx * TILT_Y)
+                val scale = 0.8f + 0.25f * depth
+                val r = p.size * d * scale
+                val a = (0.65f + 0.35f * depth.coerceAtLeast(0f)) * vis
+                sprite(glow, pos, r * 4f, p.color, 0.35f * a)
+                drawCircle(p.color.copy(alpha = a), r, pos)
+                // Night side, away from the Sun.
+                val away = Offset(pos.x - c.x, pos.y - c.y).let { val l = kotlin.math.hypot(it.x, it.y).coerceAtLeast(1f); Offset(it.x / l, it.y / l) }
+                drawCircle(Color(0xFF05070C).copy(alpha = 0.45f * a), r * 0.82f, pos + away * (r * 0.45f))
+                if (p.ring) drawOval(p.color.copy(alpha = 0.7f * a), Offset(pos.x - r * 2.1f, pos.y - r * 0.6f), Size(r * 4.2f, r * 1.2f), style = androidx.compose.ui.graphics.drawscope.Stroke(0.9f * d))
+                if (p.moon) {
+                    val ma = t * TAU / 2.5f
+                    drawCircle(Color(0xFFCFCAC2).copy(alpha = 0.8f * a), 0.9f * d, pos + Offset(cos(ma) * 6f * d, sin(ma) * 6f * d * 0.5f))
+                }
+            }
+        }
     }
 }
