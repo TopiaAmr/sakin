@@ -50,7 +50,7 @@ The moon shows its real phase. A faint band of light crosses the sky.
 
 **The name.** Every 30 seconds about 300 of the sky's stars leave their places:
 
-1. A glowing terracotta "pen" moves left to right, and each star flies in behind it with a short comet tail.
+1. A glowing terracotta "pen" moves left to right, and each star flies in behind it with a short comet tail. By day the stars are drawn bigger and whiter with a warm halo, so the word stands out against the blue sky.
 2. Together they write **Topia** in a script face, in the empty band between the Claude card and the apps.
 3. The word holds for about 12 s and breathes gently.
 4. The stars drift back home, and the sky is quiet until the next cycle.

@@ -394,6 +394,7 @@ private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) 
     val u = t % CYCLE
     val vis = (1f - f.overcast * 0.6f) * (1f - f.dust * 0.5f)
     val warm = lerp(ink, claude, 0.45f)
+    val day = 1f - f.night // against a blue sky the word needs bigger, whiter, haloed stars
 
     fun place(i: Int, uu: Float, tt: Float, out: FloatArray) {
         val ord = i.toFloat() / max(1, n - 1)
@@ -415,17 +416,17 @@ private fun DrawScope.drawName(t: Float, f: Frame, s: Seeds, glow: ImageBitmap) 
         place(i, u, t, cur)
         val e = cur[2]
         val p = Offset(cur[0], cur[1])
-        val tw = 0.75f + 0.25f * sin(t * s.homes[i][3] + s.homes[i][2])
+        val tw = (0.75f + 0.17f * day) + (0.25f - 0.17f * day) * sin(t * s.homes[i][3] + s.homes[i][2])
         val base = f.starVis.coerceAtLeast(0.25f)
         val a = (base * 0.7f * (1f - e) + e * 0.95f) * tw * vis
-        val col = lerp(ink, warm, e * 0.5f)
+        val col = lerp(Color.White, warm, e * 0.5f * (1f - 0.7f * day))
         if (e in 0.04f..0.96f) {
             // In flight: a short comet tail.
             place(i, u - 0.12f, t - 0.12f, prev)
             drawLine(col.copy(alpha = a * 0.45f), Offset(prev[0], prev[1]), p, (1f + e) * d, StrokeCap.Round)
         }
-        if (e > 0.5f && i % 2 == 0) sprite(glow, p, 7 * d, claude, 0.28f * e * vis)
-        drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), (0.9f + 0.7f * e) * d, p)
+        if (e > 0.5f && (i % 2 == 0 || day > 0.3f)) sprite(glow, p, (7f + 4f * day) * d, claude, (0.28f + 0.37f * day) * e * vis)
+        drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), (0.9f + (0.7f + 0.8f * day) * e) * d, p)
     }
 
     // The pen: a bright point leading the writing, left to right.
