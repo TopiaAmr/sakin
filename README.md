@@ -1,6 +1,6 @@
 # Sakin — a calm Android launcher
 
-**Sakin** (ساكن, "still, calm") is a personal Android home screen. It has a living star sky that writes **Topia**, a Claude card, apps that come to you by time of day, instant search, and an expense tracker that reads bank SMS and categorizes them with an on-device AI model.
+**Sakin** (ساكن, "still, calm") is a personal Android home screen. It has a living star sky that writes **Topia** and **Asia**, a Claude card, apps that come to you by time of day, instant search, and an expense tracker that reads bank SMS and categorizes them with an on-device AI model.
 
 Nothing personal leaves the phone. SMS are parsed and categorized on-device. The only network calls are the USD/EGP rate and the weather, and neither carries any personal data.
 
@@ -48,12 +48,14 @@ The sky follows the real sun over Cairo:
 
 The moon shows its real phase. A faint band of light crosses the sky.
 
-**The name.** Every 30 seconds about 300 of the sky's stars leave their places:
+**The names.** The sky alternates between **Topia** and **Asia**, each shown for 15 seconds:
 
-1. A glowing terracotta "pen" moves left to right, and each star flies in behind it with a short comet tail. By day the stars are drawn bigger and whiter with a warm halo, so the word stands out against the blue sky.
-2. Together they write **Topia** in a script face, in the empty band between the Claude card and the apps.
-3. The word holds for about 12 s and breathes gently.
-4. The stars drift back home, and the sky is quiet until the next cycle.
+1. A glowing terracotta "pen" sweeps left to right across the next word.
+2. Behind it, each star flies from its place in the current word to its place in the next one, with a short comet tail. Stars sit in the same left-to-right order in both words, so the change flows across the screen.
+3. Stars the shorter word doesn't need drift back into the sky, and return when the longer word is written again.
+4. The finished word holds and breathes gently until the next change.
+
+Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. To change the words, edit `WORDS` in `LivingBackground.kt`.
 
 **How weather changes the scene:**
 
@@ -286,7 +288,7 @@ app/src/main/java/app/sakin/launcher/
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
 ├── ambient/
 │   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
-│   └── LivingBackground.kt    the star sky that writes "Topia"
+│   └── LivingBackground.kt    the star sky that writes "Topia" / "Asia"
 ├── apps/                      installed apps, usage ranking
 ├── expenses/
 │   ├── SmsParser.kt           bank SMS → transactions (Arabic + English)
