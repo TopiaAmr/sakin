@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,31 +55,50 @@ import app.sakin.launcher.ui.SakinTheme
 import app.sakin.launcher.ui.SaveConfirm
 import app.sakin.launcher.ui.Sakin
 import app.sakin.launcher.ui.Type
+import app.sakin.launcher.ui.VoiceMicButton
+import app.sakin.launcher.ui.VoicePanel
 import app.sakin.launcher.ui.rememberSaveWithPermission
+import app.sakin.launcher.voice.VoiceCapture
+import app.sakin.launcher.voice.VoiceState
+import app.sakin.launcher.voice.rememberVoiceCapture
 import kotlinx.coroutines.launch
 
 /**
  * The Capture pop-up: a small bottom card over whatever app is open (like [QuickCategorizeActivity]).
- * Opened by the "Capture" Quick Settings tile. Text only for now; Stage B1 adds the mic.
+ * Opened by the "Capture" Quick Settings tile. Typed text, or a Voice capture with the mic button.
  */
 class CaptureActivity : ComponentActivity() {
+
+    /** Counts requests to start recording (tile long-press), so a second one while open starts it too. */
+    private val voiceRequests = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         normalizeTileIntent(intent)
-        // B1: when true, start a Voice capture as soon as the pop-up is up. Ignored until then.
-        @Suppress("UNUSED_VARIABLE")
-        val startVoice = intent.getBooleanExtra(EXTRA_START_VOICE, false)
+        // When true (long-press on the tile), start a Voice capture as soon as the pop-up is up.
+        if (wantsVoice(intent)) voiceRequests.intValue++
 
         setContent {
             SakinTheme {
+                val voice = rememberVoiceCapture()
+                // Long-press on the tile: begin recording at once (asks for the microphone first if needed).
+                LaunchedEffect(voiceRequests.intValue) { if (voiceRequests.intValue > 0) voice.begin() }
                 Box(
                     Modifier.fillMaxSize().background(Color(0x99000000))
-                        .clickable(remember { MutableInteractionSource() }, null) { finish() }
+                        // While a Voice capture is under way a stray tap outside must not throw it away.
+                        .clickable(remember { MutableInteractionSource() }, null) { if (!voice.isBusy) finish() }
                         .imePadding().navigationBarsPadding().padding(16.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     CaptureSheet(
+                        voice = voice,
+                        onSaveAll = { items ->
+                            lifecycleScope.launch {
+                                ItemStore.get(this@CaptureActivity).add(items)
+                                Toast.makeText(this@CaptureActivity, if (items.size == 1) "Saved to Inbox" else "Saved ${items.size} Items to Inbox", Toast.LENGTH_SHORT).show()
+                                finish()
+                            }
+                        },
                         onSave = { item ->
                             // Finish only once the Item is stored, or the scope dies with the activity.
                             lifecycleScope.launch {
@@ -99,12 +119,21 @@ class CaptureActivity : ComponentActivity() {
         super.onNewIntent(intent)
         normalizeTileIntent(intent)
         setIntent(intent)
+        if (wantsVoice(intent)) voiceRequests.intValue++
     }
 
     /** Long-pressing the tile makes Android open this activity with QS_TILE_PREFERENCES; treat that as start_voice. */
     private fun normalizeTileIntent(i: Intent) {
         if (i.action == TileService.ACTION_QS_TILE_PREFERENCES) i.putExtra(EXTRA_START_VOICE, true)
     }
+
+    /**
+     * This activity is exported, so `start_voice` from an arbitrary app must not start the microphone. It is honoured
+     * only for the tile long-press action, or when the intent carries this process's private token (set by [intent]).
+     */
+    private fun wantsVoice(i: Intent): Boolean =
+        i.getBooleanExtra(EXTRA_START_VOICE, false) &&
+            (i.action == TileService.ACTION_QS_TILE_PREFERENCES || i.getStringExtra(EXTRA_TOKEN) == token)
 
     private fun askClaude(text: String) {
         val pkg = LauncherViewModel.claudePackages.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
@@ -119,25 +148,32 @@ class CaptureActivity : ComponentActivity() {
     companion object {
         /**
          * Boolean extra: open already recording. The tile's long-press arrives as this (see [normalizeTileIntent]).
-         * Currently ignored; Stage B1 reads it in onCreate.
+         * Read in onCreate.
          */
         const val EXTRA_START_VOICE = "start_voice"
+
+        private const val EXTRA_TOKEN = "voice_token"
+        /** Unguessable per process; only Sakin's own code can build an intent that carries it. */
+        private val token = java.util.UUID.randomUUID().toString()
 
         fun intent(context: android.content.Context, startVoice: Boolean = false) =
             Intent(context, CaptureActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(EXTRA_START_VOICE, startVoice)
+                .putExtra(EXTRA_TOKEN, token)
     }
 }
 
 @Composable
-private fun CaptureSheet(onSave: (NewItem) -> Unit, onAskClaude: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun CaptureSheet(voice: VoiceCapture, onSaveAll: (List<NewItem>) -> Unit, onSave: (NewItem) -> Unit, onAskClaude: (String) -> Unit, modifier: Modifier = Modifier) {
     var text by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val saveWithPermission = rememberSaveWithPermission(onSave)
-    LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
+    // The keyboard comes up for typing, but not when a Voice capture is starting.
+    LaunchedEffect(Unit) { if (!voice.isBusy) { focus.requestFocus(); keyboard?.show() } }
+    LaunchedEffect(voice.isBusy) { if (voice.isBusy) keyboard?.hide() }
 
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF151C1F))
@@ -145,6 +181,8 @@ private fun CaptureSheet(onSave: (NewItem) -> Unit, onAskClaude: (String) -> Uni
     ) {
         Text("CAPTURE", style = Type.label)
         Spacer(Modifier.height(10.dp))
+        VoicePanel(voice, onSave = onSaveAll)
+        if (voice.state is VoiceState.Idle || voice.state is VoiceState.Recording) {
         if (confirming && text.isNotBlank()) {
             SaveConfirm(text = text, onSave = saveWithPermission, onBack = { confirming = false })
         } else {
@@ -158,7 +196,7 @@ private fun CaptureSheet(onSave: (NewItem) -> Unit, onAskClaude: (String) -> Uni
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                // ── MIC SLOT (Stage B1): the 🎙 Voice capture button goes here, at the start of this row. ──
+                VoiceMicButton(voice, size = 44.dp)
                 Spacer(Modifier.weight(1f))
                 Text(
                     "Ask Claude", style = Type.body.copy(color = Sakin.claude),
@@ -178,6 +216,7 @@ private fun CaptureSheet(onSave: (NewItem) -> Unit, onAskClaude: (String) -> Uni
                     Text("Save", style = Type.body)
                 }
             }
+        }
         }
     }
 }

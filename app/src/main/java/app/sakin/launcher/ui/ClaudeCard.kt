@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
+import app.sakin.launcher.items.ItemStore
 import app.sakin.launcher.items.NewItem
+import app.sakin.launcher.voice.VoiceState
+import app.sakin.launcher.voice.rememberVoiceCapture
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -79,6 +84,8 @@ fun ClaudeCard(
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
+    val voice = rememberVoiceCapture()
+    val scope = rememberCoroutineScope()
     val saveWithPermission = rememberSaveWithPermission { item ->
         onSaveItem(item)
         text = ""; confirming = false; focus.clearFocus()
@@ -108,9 +115,15 @@ fun ClaudeCard(
             Chip(Icons.Rounded.OpenInNew, "Open Claude") { claude?.let(repo::launch) }
         }
         Spacer(Modifier.height(14.dp))
+        // Voice capture: the meter, processing state, preview and errors. The mic button below stays put while recording.
+        VoicePanel(voice, onSave = { items ->
+            scope.launch { ItemStore.get(context).add(items) }
+            voice.saved()
+            Toast.makeText(context, if (items.size == 1) "Saved to Inbox" else "Saved ${items.size} Items to Inbox", Toast.LENGTH_SHORT).show()
+        })
         if (confirming && text.isNotBlank()) {
             SaveConfirm(text = text, onSave = saveWithPermission, onBack = { confirming = false })
-        } else Row(
+        } else if (voice.state is VoiceState.Idle || voice.state is VoiceState.Recording) Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sakin.glass)
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -125,7 +138,8 @@ fun ClaudeCard(
                     maxLines = 3, modifier = Modifier.fillMaxWidth()
                 )
             }
-            // ── MIC SLOT (Stage B1): the 🎙 Voice capture button goes here, before Save. ──
+            VoiceMicButton(voice)
+            Spacer(Modifier.width(6.dp))
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(Sakin.glass)
                     .clickable(enabled = text.isNotBlank()) { focus.clearFocus(); confirming = true },

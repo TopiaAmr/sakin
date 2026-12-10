@@ -77,6 +77,12 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
+        if (intent?.hasExtra("bench_voice") == true) {
+            // Developer hook: run WAV clips through the Voice capture pipeline; logs under tag SakinVoice.
+            // `--es wav en.wav` (or an absolute path); no wav = every clip in .../files/voice_test/.
+            app.sakin.launcher.voice.VoiceDebug.run(this, intent.getStringExtra("wav"))
+            return
+        }
         if (intent?.hasExtra("bench_gemma") == true) {
             // Developer hook: time 10 category prompts on CPU or GPU (`--ez force_cpu true`).
             getSharedPreferences("settings", MODE_PRIVATE).edit()

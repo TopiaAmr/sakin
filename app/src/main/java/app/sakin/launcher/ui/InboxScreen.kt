@@ -2,6 +2,7 @@ package app.sakin.launcher.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,15 +33,18 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,6 +71,8 @@ import app.sakin.launcher.items.Item
 import app.sakin.launcher.items.ItemKind
 import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.items.TimeParser
+import app.sakin.launcher.voice.Recorder
+import app.sakin.launcher.voice.RecordingPlayer
 import kotlinx.coroutines.delay
 
 private val rowBg = Color(0xFF141B1E)
@@ -207,6 +213,23 @@ fun InboxScreen(
     }
 }
 
+/** Replays the Recording of a Voice capture. Hidden once the file has been cleaned up (7 days). */
+@Composable
+private fun RecordingButton(path: String) {
+    val context = LocalContext.current
+    val exists = remember(path) { Recorder.resolve(context, path) != null }
+    if (!exists) return
+    val playing = RecordingPlayer.playing == path
+    DisposableEffect(path) { onDispose { if (RecordingPlayer.playing == path) RecordingPlayer.stop() } }
+    Icon(
+        if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+        if (playing) "Stop recording" else "Play recording", tint = Sakin.inkSoft,
+        modifier = Modifier.size(40.dp).clip(CircleShape).clickable {
+            if (!RecordingPlayer.toggle(context, path)) Toast.makeText(context, "That Recording is no longer on the phone", Toast.LENGTH_SHORT).show()
+        }.padding(9.dp)
+    )
+}
+
 @Composable
 private fun SectionLabel(text: String) {
     Text(text, style = Type.label, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
@@ -312,6 +335,7 @@ private fun ItemRow(
                     Text(sub, style = Type.small.copy(fontSize = 12.sp, color = if (overdue) Sakin.claude else Sakin.inkSoft))
                 }
             }
+            item.recordingPath?.let { RecordingButton(it) }
         }
     }
 }

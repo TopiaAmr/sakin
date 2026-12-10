@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,19 +24,21 @@ import java.io.File
  */
 class GemmaEngine(private val context: Context) {
 
-    private val mutex = Mutex()
-    private var engine: Engine? = null
-
     fun modelFile(): File? =
         context.getExternalFilesDir(null)?.listFiles { f -> f.name.endsWith(".litertlm") }
             ?.maxByOrNull { it.length() }
 
     fun isAvailable() = modelFile() != null
 
-    private suspend fun ensureEngine(): Engine = withContext(Dispatchers.Default) {
-        engine?.let { return@withContext it }
+    /**
+     * Starts the process-wide engine, or reuses it. [audio] adds the audio encoder (always on CPU: the GPU backend
+     * rejects it at init), needed by Voice capture only; an engine without it is replaced, so there is never
+     * more than one engine in memory. The main backend is GPU when the device supports it, else CPU.
+     */
+    private suspend fun ensureEngine(audio: Boolean): Engine = withContext(Dispatchers.Default) {
+        engine?.let { if (!audio || engineHasAudio) return@withContext it }
+        closeEngine()
         val file = modelFile() ?: error("No .litertlm model found")
-        // GPU (OpenCL) is several times faster when the device supports it; fall back to CPU otherwise.
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val order = if (prefs.getBoolean("gpu_failed", false)) listOf("cpu") else listOf("gpu", "cpu")
         var last: Throwable? = null
@@ -44,14 +47,16 @@ class GemmaEngine(private val context: Context) {
                 EngineConfig(
                     modelPath = file.absolutePath,
                     backend = if (name == "gpu") Backend.GPU() else Backend.CPU(),
+                    audioBackend = if (audio) Backend.CPU() else null,
                     cacheDir = context.cacheDir.path,
                 )
             )
             val ok = runCatching { e.initialize() }.onFailure { last = it; Log.w(TAG, "$name backend failed", it) }.isSuccess
             if (ok) {
-                Log.i(TAG, "Gemma running on $name")
+                Log.i(TAG, "Gemma running on $name (audio=$audio)")
                 backendName = name
                 engine = e
+                engineHasAudio = audio
                 return@withContext e
             }
             runCatching { e.close() }
@@ -61,21 +66,51 @@ class GemmaEngine(private val context: Context) {
     }
 
     /** "gpu" or "cpu" once the engine has started. */
-    @Volatile var backendName: String? = null
-        private set
+    var backendName: String?
+        get() = sharedBackend
+        private set(v) { sharedBackend = v }
 
     private suspend fun ask(system: String, prompt: String): String = mutex.withLock {
-        val e = ensureEngine()
-        withContext(Dispatchers.Default) {
-            e.createConversation(
-                ConversationConfig(
-                    systemInstruction = Contents.of(system),
-                    samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
-                )
+        try {
+            val e = ensureEngine(audio = false)
+            withContext(Dispatchers.Default) {
+                e.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of(system),
+                        samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
+                    )
+                ).use { conv ->
+                    val reply = conv.sendMessage(prompt)
+                    reply.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }.trim()
+                }
+            }
+        } finally { releaseIfRequested() }
+    }
+
+    /** One audio question to the model. [wav] is 16 kHz mono 16-bit PCM WAV bytes including the header. */
+    class AudioSession internal constructor(private val engine: Engine) {
+        suspend fun ask(prompt: String, wav: ByteArray): String = withContext(Dispatchers.Default) {
+            engine.createConversation(
+                ConversationConfig(samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0))
             ).use { conv ->
-                val reply = conv.sendMessage(prompt)
+                // Text part first, then the audio.
+                val reply = conv.sendMessage(Contents.of(Content.Text(prompt), Content.AudioBytes(wav)))
                 reply.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }.trim()
             }
+        }
+    }
+
+    /**
+     * Runs [block] with an audio-capable engine, holding the engine lock, and releases the engine afterwards
+     * (Voice capture is occasional; the model holds ~1–2 GB). [onReady] is called once the engine has loaded.
+     */
+    suspend fun <T> audioSession(onReady: () -> Unit = {}, block: suspend (AudioSession) -> T): T = mutex.withLock {
+        try {
+            val e = ensureEngine(audio = true)
+            onReady()
+            block(AudioSession(e))
+        } finally {
+            withContext(NonCancellable) { closeEngine() }
         }
     }
 
@@ -133,9 +168,31 @@ class GemmaEngine(private val context: Context) {
         return Extracted(dir, amount, parts[2].ifBlank { "Unknown" })
     }
 
+    /** Releases the model. If a request is running, the engine is released as soon as it finishes. */
     fun close() {
-        engine?.close(); engine = null
+        if (mutex.tryLock()) {
+            try { closeEngine() } finally { mutex.unlock() }
+        } else closeRequested = true
     }
 
-    companion object { private const val TAG = "SakinGemma" }
+    private fun releaseIfRequested() {
+        if (closeRequested) closeEngine()
+    }
+
+    private fun closeEngine() {
+        closeRequested = false
+        engine?.let { runCatching { it.close() } }
+        engine = null; engineHasAudio = false
+    }
+
+    companion object {
+        private const val TAG = "SakinGemma"
+
+        // One engine per process, shared by every GemmaEngine instance (Expenses and Voice capture).
+        private val mutex = Mutex()
+        private var engine: Engine? = null
+        private var engineHasAudio = false
+        @Volatile private var closeRequested = false
+        @Volatile private var sharedBackend: String? = null
+    }
 }
