@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -223,21 +227,21 @@ private fun SmartRow(app: AppEntry, repo: AppRepository) {
 
 /**
  * The dock: four apps, then the Capture slot at the right end so the apps keep their positions.
- * Five 56 dp slots take 280 dp of the ~312 dp inside the dock on a 384 dp screen; SpaceEvenly shrinks the gaps, never the icons.
+ * Five equal slots; each has a touch area up to 56 dp wide and a disc of 6/7 of it (48 dp at full size), so on a
+ * 384 dp screen nothing changes size, and below 352 dp the discs shrink a little and stay circles.
  */
 @Composable
 private fun Dock(apps: List<AppEntry>, repo: AppRepository) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp)).padding(vertical = 12.dp, horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         apps.forEach { app ->
-            Box(Modifier.size(56.dp).clip(CircleShape).clickable { repo.launch(app) }, contentAlignment = Alignment.Center) {
-                AppIcon(app, repo, 48.dp)
-            }
+            DockSlot(onClick = { repo.launch(app) }) { AppIcon(app, repo, Dp.Unspecified, Modifier.fillMaxSize(0.857f), app.label) }
         }
+        // Fewer than four apps: keep Capture right-most.
+        if (apps.size < 4) Spacer(Modifier.weight((4 - apps.size).toFloat()))
         // Not an app: fixed, never removable or draggable. Tap: Capture pop-up. Long-press: opens it already recording.
         CaptureSlot(
             onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
@@ -246,26 +250,38 @@ private fun Dock(apps: List<AppEntry>, repo: AppRepository) {
     }
 }
 
+/** One dock slot: an equal share of the row, with a round touch area of at most 56 dp. */
+@Composable
+private fun RowScope.DockSlot(onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Box(Modifier.weight(1f).height(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = 56.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) { icon() }
+    }
+}
+
 /** Round glass Capture slot, the same 56 dp touch area and 48 dp disc as a dock app, with the accent icon so it reads as an action. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
+private fun RowScope.CaptureSlot(onTap: () -> Unit, onHold: () -> Unit) {
     val haptic = LocalHapticFeedback.current
-    Box(
-        Modifier.size(56.dp).clip(CircleShape)
-            .semantics { contentDescription = "Capture (hold to record)" }
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onTap,
-                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.weight(1f).height(56.dp), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).background(Sakin.control).border(1.dp, Sakin.glassStroke, CircleShape),
-            contentAlignment = Alignment.Center
+            Modifier.widthIn(max = 56.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+                .semantics { contentDescription = "Capture (hold to record)" }
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = "Capture",
+                    onClick = onTap,
+                    onLongClickLabel = "Record voice capture",
+                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.accent, modifier = Modifier.size(24.dp))
+            Box(
+                Modifier.fillMaxSize(0.857f).clip(CircleShape).background(Sakin.control).border(1.dp, Sakin.glassStroke, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.accent, modifier = Modifier.fillMaxSize(0.5f))
+            }
         }
     }
 }

@@ -107,7 +107,7 @@ fun AppDrawer(
                 if (query.isEmpty()) Text("Search apps · ابحث", style = Type.body.copy(color = Sakin.inkFaint))
                 BasicTextField(
                     value = query, onValueChange = { query = it },
-                    singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
+                    singleLine = true, textStyle = Type.body, cursorBrush = SolidColor(if (Sakin.dark) Sakin.ink else Sakin.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(::open) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)

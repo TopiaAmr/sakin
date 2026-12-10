@@ -147,7 +147,7 @@ fun NextMeetingLine(
                 if (m.joinUrl != null) {
                     Spacer(Modifier.width(10.dp))
                     Box(
-                        Modifier.heightIn(min = 28.dp).clip(RoundedCornerShape(14.dp)).background(Sakin.claude)
+                        Modifier.heightIn(min = 28.dp).clip(RoundedCornerShape(14.dp)).background(JoinPillFill)
                             .clickable {
                                 runCatching {
                                     context.startActivity(
@@ -156,7 +156,7 @@ fun NextMeetingLine(
                                 }
                             }.padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
-                    ) { Text("Join", style = Type.small.copy(color = Sakin.ink)) }
+                    ) { Text("Join", style = Type.small.copy(color = JoinPillText)) }
                 }
             }
         }

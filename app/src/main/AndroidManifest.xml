@@ -59,6 +59,7 @@
             android:theme="@style/Theme.Sakin.Popup"
             android:taskAffinity="app.sakin.launcher.popup"
             android:excludeFromRecents="true"
+            android:configChanges="uiMode"
             android:windowSoftInputMode="adjustResize" />
 
         <!-- Capture pop-up. Exported because Android opens it for a long-press on the Capture tile. -->

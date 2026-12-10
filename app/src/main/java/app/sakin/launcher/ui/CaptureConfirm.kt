@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,7 +72,7 @@ fun SaveConfirm(
         Text(highlighted(text, parsed.pieces, Sakin.claude.copy(alpha = 0.35f)), style = Type.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(12.dp))
 
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).padding(3.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).border(1.dp, Sakin.glassStroke, RoundedCornerShape(14.dp)).padding(3.dp)) {
             listOf(ItemKind.NOTE to "Note", ItemKind.TASK to "Task").forEach { (k, label) ->
                 Box(
                     Modifier.weight(1f).clip(RoundedCornerShape(11.dp))

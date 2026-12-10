@@ -127,7 +127,7 @@ fun TxnEditor(
 
         // Expense / Income / Don't track
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Sakin.control).padding(4.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Sakin.control).border(1.dp, Sakin.glassStroke, RoundedCornerShape(16.dp)).padding(4.dp)) {
             listOf(Status.EXPENSE to "Expense", Status.INCOME to "Income", Status.EXCLUDED to "Don't track").forEach { (s, label) ->
                 val selected = status == s
                 Box(
@@ -181,9 +181,9 @@ fun TxnEditor(
 
         if (input.editableAmount) {
             Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).padding(14.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).border(1.dp, Sakin.glassStroke, RoundedCornerShape(14.dp)).padding(14.dp)) {
                 if (note.isEmpty()) Text("Note (optional)", style = Type.body.copy(color = Sakin.inkFaint))
-                BasicTextField(note, { note = it }, textStyle = Type.body, cursorBrush = SolidColor(Sakin.accent),
+                BasicTextField(note, { note = it }, textStyle = Type.body, cursorBrush = SolidColor(if (Sakin.dark) Sakin.ink else Sakin.accent),
                     modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(10.dp))

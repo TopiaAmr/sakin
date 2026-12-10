@@ -146,6 +146,7 @@ private fun SheetDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Composed under Home's sky palette; the sheet follows the Light/Dark setting.
         OnBase {
+            DialogBarIcons(darkIcons = false) // over Home's dark sky
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.sheetCard)

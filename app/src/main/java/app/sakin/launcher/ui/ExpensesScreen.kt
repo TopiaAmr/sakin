@@ -236,6 +236,7 @@ fun ExpensesScreen(
 @Composable
 private fun EditorDialog(input: EditorInput, onSave: (EditorResult) -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogBarIcons(darkIcons = !Sakin.dark)
         Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
             TxnEditor(input, onSave, onDismiss)
         }

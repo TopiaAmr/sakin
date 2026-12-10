@@ -15,6 +15,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -185,7 +188,11 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     }
     // Status and navigation bar icons: dark only where the screen behind them is a light page (light theme, any page but
     // Home, or the app drawer); Home sits on the dark star sky in both themes.
-    SystemBarIcons(darkIcons = !isSystemInDarkTheme() && (drawerOpen || pager.currentPage != PAGE_HOME))
+    // The drawer flips the icons halfway through its slide-in (300 ms), not the moment drawerOpen changes.
+    val drawerProgress = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
+    val drawerCovering by remember { derivedStateOf { drawerProgress.value > 0.5f } }
+    val dark = isSystemInDarkTheme()
+    SystemBarIcons(darkIcons = !dark && (drawerCovering || pager.currentPage != PAGE_HOME))
     val scope = rememberCoroutineScope()
     BackHandler(enabled = drawerOpen || pager.currentPage != PAGE_HOME) {
         if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(PAGE_HOME) }
@@ -203,8 +210,11 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             while (true) { ambient = ambientSource.refresh(); kotlinx.coroutines.delay(10 * 60_000L) }
         }
     }
-    // Keeps moving across page swipes (pausing made it stall, then jump); pauses only under the app drawer.
-    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen)
+    // Keeps moving across page swipes (pausing during one made it stall, then jump); pauses under the app drawer.
+    // In the light theme the other pages are opaque, so it also rests while the pager has settled on one of them; any drag
+    // resumes it at once, and it is clock-driven, so it picks up where the clock is rather than where it stopped.
+    val coveredByPage = !isSystemInDarkTheme() && pager.settledPage != PAGE_HOME && !pager.isScrollInProgress
+    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !coveredByPage)
 
     Box(
         Modifier.fillMaxSize().background(

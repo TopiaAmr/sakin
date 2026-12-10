@@ -343,6 +343,7 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, Str
     val detected = remember(text) { TimeParser.parse(text, now).dueAt }
 
     Dialog(onDismissRequest = onDismiss) {
+        DialogBarIcons(darkIcons = !Sakin.dark)
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Sakin.card)
                 .border(1.dp, Sakin.glassStroke, RoundedCornerShape(28.dp)).padding(22.dp).imePadding()
@@ -354,7 +355,7 @@ private fun ItemEditor(item: Item, onDismiss: () -> Unit, onSave: (ItemKind, Str
                 modifier = Modifier.fillMaxWidth().height(110.dp)
             )
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(3.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Sakin.control).border(1.dp, Sakin.glassStroke, RoundedCornerShape(14.dp)).padding(3.dp)) {
                 listOf(ItemKind.NOTE to "Note", ItemKind.TASK to "Task").forEach { (k, label) ->
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(11.dp))

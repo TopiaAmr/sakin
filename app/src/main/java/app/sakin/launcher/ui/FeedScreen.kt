@@ -162,7 +162,7 @@ private fun FeedRow(item: FeedItem, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.big) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(Sakin.claude))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Sakin.accent))
                 Spacer(Modifier.width(6.dp))
             }
             val meta = buildList {

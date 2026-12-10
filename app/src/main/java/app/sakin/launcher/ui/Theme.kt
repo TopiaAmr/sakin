@@ -130,7 +130,7 @@ val SakinLight = SakinColors(
     row = Color.White,
     rowStroke = Color(0x1A000000),
     raised = Color.White,
-    scrim = Color(0x66000000),
+    scrim = Color(0x99000000), // same as dark: the pop-up's bar icons are light in both modes
     claude = Color(0xFFD97757),
     accent = LightAccent,
     claudeButton = LightAccent,
@@ -150,6 +150,7 @@ val SakinLight = SakinColors(
  */
 val SakinLightOnHomeGlass = SakinLight.copy(
     glass = Color(0xCCFFFFFF),
+    accent = Color(0xFF7E3418), // accent text must hold 4.5:1 on glass and on controls over it
     inkSoft = Color(0xFF3F474D),
     inkFaint = Color(0xFF454D53),
 )
@@ -252,6 +253,10 @@ fun SakinTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () ->
     }
 }
 
+/** The Join pill on Home (always over the sky palette): terracotta that carries white text at 4.5:1 in both modes. */
+val JoinPillFill = SakinLight.claudeButton
+val JoinPillText = SakinLight.onClaude
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -268,6 +273,19 @@ fun SystemBarIcons(darkIcons: Boolean) {
     val activity = LocalContext.current.findActivity()
     SideEffect {
         val window = activity?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = darkIcons
+        controller.isAppearanceLightNavigationBars = darkIcons
+    }
+}
+
+/** Same as [SystemBarIcons] for the window of the Dialog this is composed in (a dialog's own window decides its bar icons). */
+@Composable
+fun DialogBarIcons(darkIcons: Boolean) {
+    val view = LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    SideEffect {
+        if (window == null) return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightStatusBars = darkIcons
         controller.isAppearanceLightNavigationBars = darkIcons

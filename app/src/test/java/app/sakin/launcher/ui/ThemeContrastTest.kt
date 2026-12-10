@@ -66,9 +66,18 @@ class ThemeContrastTest {
                 atLeast(4.5, "ink on Home $n over $sky", g.ink, bg)
                 atLeast(4.5, "inkSoft on Home $n over $sky", g.inkSoft, bg)
                 atLeast(4.5, "inkFaint on Home $n over $sky", g.inkFaint, bg)
-                atLeast(3.0, "accent icon on Home $n over $sky", g.accent, bg)
+                atLeast(4.5, "accent text on Home $n over $sky", g.accent, bg)
             }
             atLeast(3.0, "onClaude on lit torch", g.onClaude, g.claude)
         }
     }
+
+    /** The pop-up's bar icons are light over a 60% scrim, even over a white app. */
+    @Test fun popupBarIconsOverScrim() {
+        val dimmedWhiteApp = l.scrim.compositeOver(Color.White)
+        atLeast(4.5, "light icon over scrim over a white app", Color.White, dimmedWhiteApp)
+        org.junit.Assert.assertEquals(SakinDark.scrim, l.scrim)
+    }
+
+    @Test fun joinPill() = atLeast(4.5, "Join label", JoinPillText, JoinPillFill)
 }
