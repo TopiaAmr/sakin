@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +65,8 @@ fun HomeScreen(
     onSaveItem: (NewItem) -> Unit = {},
     /** Quick action "Add expense": the host scrolls to Expenses and opens its add form. */
     onAddExpense: () -> Unit = {},
+    /** True while Home is the current pager page; the Next meeting refresh pauses otherwise. */
+    homeVisible: Boolean = true,
 ) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -80,11 +83,12 @@ fun HomeScreen(
         else -> "Rest well"
     }
     val noRipple = remember { MutableInteractionSource() }
+    var meetingRowShown by remember { mutableStateOf(false) }
 
     Column(
         modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp)
     ) {
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(28.dp))
         Text(
             time, style = Type.clock,
             // Tap: alarms. Long-press: switch between the living background and the system wallpaper.
@@ -101,7 +105,7 @@ fun HomeScreen(
                 }
             }
         )
-        NextMeetingLine()
+        NextMeetingLine(homeVisible, onShown = { meetingRowShown = it })
         val today = remember(items, now) { todayTasks(items, now) }
         if (today.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -126,7 +130,12 @@ fun HomeScreen(
             )
         }
         // Next meeting, Quick actions and Today take room; show fewer suggested apps so the dock never gets pushed off screen.
-        state.smart.take((4 - today.size).coerceAtLeast(1)).forEach { app -> SmartRow(app, repo) }
+        // Rows are ~44 dp (30 dp icon + padding); the Today, Next meeting and Quick-actions rows push the dock down by
+        // roughly one app row each (Today: 14 + 16 header + 38 per task; Next meeting: 28; Quick actions: 10 + 48).
+        // On 1008x2244 px at 2.625 density (855 dp tall) that leaves room for 6 apps with nothing else shown, so:
+        // 6 - Today rows - 1 (meeting line or calendar prompt visible) - 1 (Quick actions), never below 2.
+        val appCount = (6 - today.size - (if (meetingRowShown) 1 else 0) - 1).coerceAtLeast(2)
+        state.smart.take(appCount).forEach { app -> SmartRow(app, repo) }
 
         Spacer(Modifier.height(16.dp))
         Dock(state.dock, repo)

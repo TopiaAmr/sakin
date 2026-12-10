@@ -37,6 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,9 +90,14 @@ fun QuickActionsRow(
     var qrResult by remember { mutableStateOf<String?>(null) }
     var torchOn by remember { mutableStateOf(QuickActions.torchOn) }
 
-    DisposableEffect(Unit) {
+    // The camera service lookup is slow: do it once, off the main thread, then start watching the torch.
+    var torchProbed by remember { mutableStateOf(QuickActions.torchId != null) }
+    LaunchedEffect(Unit) {
+        if (!torchProbed) { withContext(Dispatchers.IO) { QuickActions.probeTorch(context) }; torchProbed = true }
+    }
+    DisposableEffect(torchProbed) {
         val watcher = TorchWatcher(context) { torchOn = it }
-        watcher.start()
+        if (torchProbed) watcher.start()
         onDispose { watcher.stop() }
     }
 

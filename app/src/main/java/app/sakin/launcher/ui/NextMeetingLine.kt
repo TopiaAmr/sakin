@@ -1,6 +1,11 @@
 package app.sakin.launcher.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.provider.Settings
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
@@ -46,6 +51,13 @@ import java.util.Locale
 
 private const val PREFS = "settings"
 private const val KEY_PROMPT_DISMISSED = "next_meeting_prompt_dismissed"
+private const val KEY_ASKED = "next_meeting_permission_asked"
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 /**
  * One line under the date: `Next · 14:00 Sprint review · in 25 min` with a Join chip when the event has a link.
@@ -53,7 +65,13 @@ private const val KEY_PROMPT_DISMISSED = "next_meeting_prompt_dismissed"
  * Refreshes whenever Home is resumed and then every minute, off the main thread.
  */
 @Composable
-fun NextMeetingLine(modifier: Modifier = Modifier) {
+fun NextMeetingLine(
+    /** Only true while Home is the current page; the refresh loop sleeps otherwise. */
+    homeVisible: Boolean,
+    modifier: Modifier = Modifier,
+    /** Tells Home whether this line (meeting or permission prompt) takes a row, so it can size the app list. */
+    onShown: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE) }
     var granted by remember { mutableStateOf(NextMeetingSource.hasPermission(context)) }
@@ -61,14 +79,36 @@ fun NextMeetingLine(modifier: Modifier = Modifier) {
     var meeting by remember { mutableStateOf<Meeting?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    // Granting access in Settings must show the line as soon as the owner comes back.
+    LifecycleResumeEffect(Unit) {
+        granted = NextMeetingSource.hasPermission(context)
+        onPauseOrDispose { }
+    }
+
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
-        if (!ok) { dismissed = true; prefs.edit().putBoolean(KEY_PROMPT_DISMISSED, true).apply() }
+        // A denial or back/outside tap is not a dismissal: the prompt stays until the owner taps ✕.
+        prefs.edit().putBoolean(KEY_ASKED, true).apply()
+    }
+    fun askOrOpenSettings() {
+        val activity = context.findActivity()
+        val blocked = prefs.getBoolean(KEY_ASKED, false) && activity != null &&
+            !activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)
+        if (blocked) {
+            // Android won't show the dialog again; the owner has to allow it in the app's settings.
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        } else ask.launch(Manifest.permission.READ_CALENDAR)
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(granted) {
+    LaunchedEffect(granted, homeVisible) {
         if (!granted) { meeting = null; return@LaunchedEffect }
+        if (!homeVisible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 val t = System.currentTimeMillis()
@@ -82,6 +122,8 @@ fun NextMeetingLine(modifier: Modifier = Modifier) {
     }
 
     val m = meeting
+    val shown = (granted && m != null) || (!granted && !dismissed)
+    LaunchedEffect(shown) { onShown(shown) }
     when {
         granted && m != null -> {
             val is24h = android.text.format.DateFormat.is24HourFormat(context)
@@ -120,8 +162,8 @@ fun NextMeetingLine(modifier: Modifier = Modifier) {
         }
         !granted && !dismissed -> Row(modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Show your next meeting →", style = Type.small.copy(color = Sakin.inkFaint),
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { ask.launch(Manifest.permission.READ_CALENDAR) }
+                "Show your next meeting here (stays on the phone) →", style = Type.small.copy(color = Sakin.inkFaint),
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { askOrOpenSettings() }
                     .padding(vertical = 4.dp)
             )
             Spacer(Modifier.width(12.dp))

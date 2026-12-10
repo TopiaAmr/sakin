@@ -11,6 +11,9 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.Toast
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mlkit.common.MlKitException
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -67,7 +70,7 @@ object QuickActions {
         QuickAction.TEAMS -> context.packageManager.getLaunchIntentForPackage(TEAMS_PACKAGE) != null
         QuickAction.OUTLOOK_EMAIL -> context.packageManager.getLaunchIntentForPackage(OUTLOOK_PACKAGE) != null ||
             context.packageManager.resolveActivity(mailIntent(), 0) != null
-        QuickAction.FLASHLIGHT -> context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) && torchCameraId(context) != null
+        QuickAction.FLASHLIGHT -> context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH) && torchId != null
         else -> true
     }
 
@@ -87,16 +90,39 @@ object QuickActions {
         }
     }
 
-    // ── Scan QR: Google's code scanner needs no camera permission; it downloads its module on first use. ──
+    // ── Scan QR: Google's code scanner needs no camera permission; its module downloads on first use. ──
     private fun scanQr(context: Context, onResult: (String) -> Unit) {
         val options = GmsBarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
             .enableAutoZoom()
             .build()
-        GmsBarcodeScanning.getClient(context, options).startScan()
-            .addOnSuccessListener { barcode -> barcode.rawValue?.takeIf { it.isNotBlank() }?.let(onResult) }
-            .addOnFailureListener { toast(context, "Couldn't open the QR scanner") }
-        // Cancelling is not an error: nothing to do.
+        val scanner = GmsBarcodeScanning.getClient(context, options)
+        fun scan() {
+            scanner.startScan()
+                .addOnSuccessListener { barcode -> barcode.rawValue?.takeIf { it.isNotBlank() }?.let(onResult) }
+                .addOnFailureListener { e ->
+                    toast(
+                        context,
+                        if ((e as? MlKitException)?.errorCode == MlKitException.UNAVAILABLE) "QR scanner unavailable on this phone"
+                        else "Couldn't scan the QR code"
+                    )
+                }
+            // Cancelling is not an error: nothing to do.
+        }
+        val installer = ModuleInstall.getClient(context)
+        installer.areModulesAvailable(scanner)
+            .addOnSuccessListener { r ->
+                if (r.areModulesAvailable()) scan() else {
+                    toast(context, "Downloading QR scanner…")
+                    installer.installModules(ModuleInstallRequest.newBuilder().addApi(scanner).build())
+                        .addOnSuccessListener {
+                            if (it.areModulesAlreadyInstalled()) scan()
+                            else toast(context, "Downloading QR scanner… tap Scan QR again when it's done")
+                        }
+                        .addOnFailureListener { toast(context, "QR scanner unavailable on this phone") }
+                }
+            }
+            .addOnFailureListener { toast(context, "QR scanner unavailable on this phone") }
     }
 
     // ── Pomodoro: the Clock app starts a 25-minute timer without showing its UI. ──
@@ -117,8 +143,9 @@ object QuickActions {
     }
 
     private fun clipboardToClaude(context: Context, repo: AppRepository, claude: AppEntry?) {
+        // Plain text only: coerceToText would open content URIs, which can block the main thread.
         val clip = context.getSystemService(ClipboardManager::class.java)
-            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+            .primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
         when {
             claude == null -> toast(context, "Claude isn't installed")
             clip.isBlank() -> toast(context, "Clipboard is empty")
@@ -127,15 +154,8 @@ object QuickActions {
     }
 
     private fun openTeams(context: Context) {
-        val pm = context.packageManager
-        val newMeeting = Intent(Intent.ACTION_VIEW, Uri.parse("https://teams.microsoft.com/l/meeting/new"))
-            .setPackage(TEAMS_PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(newMeeting)
-        } catch (_: ActivityNotFoundException) {
-            val launch = pm.getLaunchIntentForPackage(TEAMS_PACKAGE)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (launch == null) toast(context, "Teams isn't installed") else context.startActivity(launch)
-        }
+        val launch = context.packageManager.getLaunchIntentForPackage(TEAMS_PACKAGE)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launch == null) toast(context, "Teams isn't installed") else context.startActivity(launch)
     }
 
     private fun openHotspotSettings(context: Context) {
@@ -143,7 +163,7 @@ object QuickActions {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK
         try {
             context.startActivity(Intent("android.settings.TETHER_SETTINGS").addFlags(flags))
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: Exception) { // not found, or a SecurityException on some vendor builds
             runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).addFlags(flags)) }
         }
     }
@@ -164,20 +184,27 @@ object QuickActions {
     }
 
     // ── Flashlight ──
-    fun torchCameraId(context: Context): String? = runCatching {
-        val cm = context.getSystemService(CameraManager::class.java)
-        cm.cameraIdList.firstOrNull { id ->
-            val c = cm.getCameraCharacteristics(id)
-            c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
-                c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-        }
-    }.getOrNull()
+    /** Back camera that has a flash; null until [probeTorch] has run, or when the phone has none. */
+    @Volatile var torchId: String? = null
+        private set
+
+    /** Blocking (it asks the camera service); call off the main thread, once. */
+    fun probeTorch(context: Context) {
+        torchId = runCatching {
+            val cm = context.getSystemService(CameraManager::class.java)
+            cm.cameraIdList.firstOrNull { id ->
+                val c = cm.getCameraCharacteristics(id)
+                c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                    c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            }
+        }.getOrNull()
+    }
 
     /** Last torch state reported by the system; [TorchWatcher] keeps it fresh while Home is shown. */
     @Volatile var torchOn = false
 
     private fun toggleTorch(context: Context) {
-        val id = torchCameraId(context) ?: return toast(context, "No flashlight on this phone")
+        val id = torchId ?: return toast(context, "No flashlight on this phone")
         runCatching {
             context.getSystemService(CameraManager::class.java).setTorchMode(id, !torchOn)
         }.onFailure { toast(context, "Couldn't switch the flashlight") }
@@ -189,7 +216,7 @@ object QuickActions {
 /** Registers for torch changes so the Flashlight button can show on/off; call [stop] when done. */
 class TorchWatcher(private val context: Context, private val onChange: (Boolean) -> Unit) {
     private val cm = context.getSystemService(CameraManager::class.java)
-    private val cameraId = QuickActions.torchCameraId(context)
+    private val cameraId = QuickActions.torchId
     private val callback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(id: String, enabled: Boolean) {
             if (id != cameraId) return
