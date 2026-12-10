@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,19 +41,23 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sakin.launcher.ui.AppDrawer
 import app.sakin.launcher.ui.ExpensesScreen
+import app.sakin.launcher.items.ItemsViewModel
 import app.sakin.launcher.ui.HomeScreen
+import app.sakin.launcher.ui.InboxScreen
 import app.sakin.launcher.ui.SakinTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val vm: LauncherViewModel by viewModels()
+    private val itemsVm: ItemsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { SakinTheme { LauncherRoot(vm) } }
         handleTestSms(intent)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_INBOX, false) == true) itemsVm.requestInbox()
     }
 
     /** Developer hook: `am start -n app.sakin.launcher/.MainActivity --es test_sender X --es test_body Y`
@@ -112,15 +117,30 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) vm.homePressed()
         handleTestSms(intent)
+        // A reminder notification was tapped.
+        if (intent.getBooleanExtra(EXTRA_OPEN_INBOX, false)) itemsVm.requestInbox()
+    }
+
+    companion object {
+        /** Boolean extra: scroll to the Inbox page (used by reminder notifications). */
+        const val EXTRA_OPEN_INBOX = "open_inbox"
     }
 }
+
+// Pager pages, left to right: Expenses | Inbox | Home | AI Today. Home is the start page.
+private const val PAGE_EXPENSES = 0
+private const val PAGE_INBOX = 1
+private const val PAGE_HOME = 2
+private const val PAGE_FEED = 3
+private const val PAGE_COUNT = 4
 
 @Composable
 private fun LauncherRoot(vm: LauncherViewModel) {
     val home by vm.home.collectAsStateWithLifecycle()
     val exp by vm.exp.collectAsStateWithLifecycle()
-    // Pages: Expenses | Home | AI Today
-    val pager = rememberPagerState(initialPage = 1) { 3 }
+    val itemsVm: ItemsViewModel = viewModel()
+    val items by itemsVm.items.collectAsStateWithLifecycle()
+    val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
     var drawerOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val context = LocalContext.current
@@ -133,12 +153,18 @@ private fun LauncherRoot(vm: LauncherViewModel) {
         vm.goHome.collect {
             drawerOpen = false
             focus.clearFocus()
-            pager.animateScrollToPage(1)
+            pager.animateScrollToPage(PAGE_HOME)
+        }
+    }
+    LaunchedEffect(Unit) {
+        itemsVm.showInbox.collect {
+            drawerOpen = false
+            pager.animateScrollToPage(PAGE_INBOX)
         }
     }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = drawerOpen || pager.currentPage != 1) {
-        if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(1) }
+    BackHandler(enabled = drawerOpen || pager.currentPage != PAGE_HOME) {
+        if (drawerOpen) drawerOpen = false else scope.launch { pager.animateScrollToPage(PAGE_HOME) }
     }
     LaunchedEffect(drawerOpen) { if (!drawerOpen) focus.clearFocus() }
 
@@ -164,7 +190,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     ) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             when (page) {
-                0 -> ExpensesScreen(
+                PAGE_EXPENSES -> ExpensesScreen(
                     state = exp,
                     onGrantSms = {
                         smsPermission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS,
@@ -174,9 +200,21 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     onEdit = vm::saveEdit,
                     onAdd = vm::addManual,
                 )
-                2 -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == 2)
+                PAGE_INBOX -> InboxScreen(
+                    items = items,
+                    onSetDone = itemsVm::setDone,
+                    onDelete = itemsVm::delete,
+                    onRestore = itemsVm::restore,
+                    onPurgeRecording = itemsVm::purgeRecording,
+                    onUpdate = itemsVm::update,
+                )
+                PAGE_FEED -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == PAGE_FEED)
                 else -> HomeScreen(
                     state = home, repo = vm.appRepo,
+                    items = items,
+                    onCompleteTask = { itemsVm.setDone(it, true) },
+                    onOpenInbox = { scope.launch { pager.animateScrollToPage(PAGE_INBOX) } },
+                    onSaveItem = itemsVm::save,
                     onToggleBackground = {
                         livingBg = !livingBg; prefs.edit().putBoolean("living_bg", livingBg).apply()
                     },

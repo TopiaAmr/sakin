@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
+import app.sakin.launcher.items.NewItem
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -66,10 +68,22 @@ fun ClaudeSpark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ClaudeCard(claude: AppEntry?, repo: AppRepository, modifier: Modifier = Modifier) {
+fun ClaudeCard(
+    claude: AppEntry?,
+    repo: AppRepository,
+    modifier: Modifier = Modifier,
+    /** Called with the Item to save when the owner confirms a Capture (Save button). */
+    onSaveItem: (NewItem) -> Unit = {},
+) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var text by remember { mutableStateOf("") }
+    var confirming by remember { mutableStateOf(false) }
+    val saveWithPermission = rememberSaveWithPermission { item ->
+        onSaveItem(item)
+        text = ""; confirming = false; focus.clearFocus()
+        Toast.makeText(context, "Saved to Inbox", Toast.LENGTH_SHORT).show()
+    }
 
     fun send(prompt: String) {
         val pkg = claude?.packageName ?: return
@@ -94,7 +108,9 @@ fun ClaudeCard(claude: AppEntry?, repo: AppRepository, modifier: Modifier = Modi
             Chip(Icons.Rounded.OpenInNew, "Open Claude") { claude?.let(repo::launch) }
         }
         Spacer(Modifier.height(14.dp))
-        Row(
+        if (confirming && text.isNotBlank()) {
+            SaveConfirm(text = text, onSave = saveWithPermission, onBack = { confirming = false })
+        } else Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sakin.glass)
                 .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -109,10 +125,20 @@ fun ClaudeCard(claude: AppEntry?, repo: AppRepository, modifier: Modifier = Modi
                     maxLines = 3, modifier = Modifier.fillMaxWidth()
                 )
             }
+            // ── MIC SLOT (Stage B1): the 🎙 Voice capture button goes here, before Save. ──
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Sakin.glass)
+                    .clickable(enabled = text.isNotBlank()) { focus.clearFocus(); confirming = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.BookmarkAdd, "Save to Inbox", modifier = Modifier.size(20.dp),
+                    tint = if (text.isBlank()) Sakin.inkFaint else Sakin.ink)
+            }
+            Spacer(Modifier.width(6.dp))
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(Sakin.claude).clickable { send(text) },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Send to Claude", tint = Sakin.ink) }
+            ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Ask Claude", tint = Sakin.ink) }
         }
     }
 }

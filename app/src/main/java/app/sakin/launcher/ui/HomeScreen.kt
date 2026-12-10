@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,19 +37,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sakin.launcher.HomeState
 import app.sakin.launcher.apps.AppEntry
 import app.sakin.launcher.apps.AppRepository
+import app.sakin.launcher.items.Item
+import app.sakin.launcher.items.NewItem
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
-fun HomeScreen(state: HomeState, repo: AppRepository, modifier: Modifier = Modifier, onToggleBackground: () -> Unit = {}) {
+fun HomeScreen(
+    state: HomeState,
+    repo: AppRepository,
+    modifier: Modifier = Modifier,
+    onToggleBackground: () -> Unit = {},
+    /** All Items; Home shows the open Tasks that are due today or overdue (see [todayTasks]). */
+    items: List<Item> = emptyList(),
+    onCompleteTask: (Item) -> Unit = {},
+    onOpenInbox: () -> Unit = {},
+    onSaveItem: (NewItem) -> Unit = {},
+) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -82,8 +99,14 @@ fun HomeScreen(state: HomeState, repo: AppRepository, modifier: Modifier = Modif
                 }
             }
         )
-        Spacer(Modifier.height(28.dp))
-        ClaudeCard(state.claude, repo)
+        // (Stage B2: the Next meeting line goes here, between the date and Today.)
+        val today = remember(items, now) { todayTasks(items, now) }
+        if (today.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            TodaySection(today, now, onCompleteTask, onOpenInbox)
+        }
+        Spacer(Modifier.height(if (today.isEmpty()) 28.dp else 18.dp))
+        ClaudeCard(state.claude, repo, onSaveItem = onSaveItem)
 
         Spacer(Modifier.weight(1f))
 
@@ -98,7 +121,8 @@ fun HomeScreen(state: HomeState, repo: AppRepository, modifier: Modifier = Modif
                 }
             )
         }
-        state.smart.forEach { app -> SmartRow(app, repo) }
+        // Today takes room; show fewer suggested apps so the dock never gets pushed off screen.
+        state.smart.take((6 - today.size).coerceAtLeast(3)).forEach { app -> SmartRow(app, repo) }
 
         Spacer(Modifier.height(24.dp))
         Dock(state.dock, repo)
@@ -107,6 +131,54 @@ fun HomeScreen(state: HomeState, repo: AppRepository, modifier: Modifier = Modif
             Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sakin.inkFaint))
         }
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+/** Open Tasks due today or overdue, oldest due first, at most 3. */
+internal fun todayTasks(items: List<Item>, now: Long): List<Item> {
+    val zone = java.time.ZoneId.systemDefault()
+    val endOfToday = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
+        .atStartOfDay(zone).toInstant().toEpochMilli()
+    return items.filter { it.isTask && !it.isDone && it.dueAt != null && it.dueAt < endOfToday }
+        .sortedBy { it.dueAt }.take(3)
+}
+
+@Composable
+private fun TodaySection(tasks: List<Item>, now: Long, onComplete: (Item) -> Unit, onOpenInbox: () -> Unit) {
+    val context = LocalContext.current
+    val clock = java.time.format.DateTimeFormatter.ofPattern(
+        if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a", Locale.getDefault()
+    )
+    val startOfToday = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    Column(Modifier.fillMaxWidth()) {
+        Text("TODAY", style = Type.label, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpenInbox))
+        Spacer(Modifier.height(4.dp))
+        tasks.forEach { t ->
+            val overdue = t.dueAt!! < now
+            Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).clickable { onComplete(t) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.size(20.dp).clip(CircleShape)
+                            .border(1.5.dp, if (overdue) Sakin.claude else Sakin.inkSoft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.Check, "Mark done", tint = Color.Transparent, modifier = Modifier.size(14.dp)) }
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    t.text.lineSequence().first(), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clickable(onClick = onOpenInbox)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (t.dueAt < startOfToday) "overdue" else clock.format(java.time.Instant.ofEpochMilli(t.dueAt).atZone(java.time.ZoneId.systemDefault())),
+                    style = Type.small.copy(color = if (overdue) Sakin.claude else Sakin.inkSoft)
+                )
+            }
+        }
     }
 }
 
