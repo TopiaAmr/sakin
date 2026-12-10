@@ -333,8 +333,8 @@ fun SpotlightPanel(
     Box(Modifier.fillMaxSize()) {
         // The dim area: a tap or a swipe up closes.
         Box(
-            // Near-opaque, in the theme's page colour, so Home (clock, cards, stars) never shows through the section labels.
-            Modifier.fillMaxSize().background(if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color(0xEB0B1013) else androidx.compose.ui.graphics.Color(0xF2F6F3EE))
+            // Home's content fades out under Search (MainActivity), so this only tints the moving sky: dark, or the light page colour.
+            Modifier.fillMaxSize().background(if (androidx.compose.foundation.isSystemInDarkTheme()) androidx.compose.ui.graphics.Color(0x8C05080B) else androidx.compose.ui.graphics.Color(0xD9F6F3EE))
                 .pointerInput(Unit) { detectTapGestures { onClose() } }
                 .pointerInput(Unit) { swipeUpToClose(onClose) }
         )

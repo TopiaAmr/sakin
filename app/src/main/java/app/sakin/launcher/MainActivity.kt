@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.fadeIn
@@ -227,7 +228,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     // In the light theme the other pages are opaque, so it also rests while the pager has settled on one of them; any drag
     // resumes it at once, and it is clock-driven, so it picks up where the clock is rather than where it stopped.
     val coveredByPage = !isSystemInDarkTheme() && pager.settledPage != PAGE_HOME && !pager.isScrollInProgress
-    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !searchOpen && !coveredByPage)
+    if (livingBg) app.sakin.launcher.ambient.LivingBackground(ambient, animate = !drawerOpen && !coveredByPage)
+    // Search keeps the sky moving behind it, Spotlight-style: Home's own content fades out instead, so nothing shows through.
+    val homeAlpha = animateFloatAsState(if (searchOpen) 0f else 1f, tween(180), label = "homeUnderSearch")
 
     Box(
         Modifier.fillMaxSize().background(
@@ -279,7 +282,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             }
         }) {
         CompositionLocalProvider(LocalViewConfiguration provides pagerConfig) {
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = homeAlpha.value }, beyondViewportPageCount = 1) { page ->
             when (page) {
                 PAGE_EXPENSES -> ExpensesScreen(
                     state = exp,
