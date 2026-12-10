@@ -22,7 +22,31 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.sakin.launcher.ui.Sakin
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -263,6 +287,21 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             }
         }
 
+        // Floating Capture button: one overlay for every page except Expenses, hidden under the drawer and the keyboard.
+        val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        AnimatedVisibility(
+            visible = pager.currentPage != PAGE_EXPENSES && !drawerOpen && !imeOpen,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                .padding(end = CAPTURE_FAB_END, bottom = CAPTURE_FAB_BOTTOM),
+            enter = fadeIn() + scaleIn(initialScale = 0.7f),
+            exit = fadeOut() + scaleOut(targetScale = 0.7f),
+        ) {
+            CaptureButton(
+                onTap = { context.startActivity(CaptureActivity.intent(context, startVoice = false)) },
+                onHold = { context.startActivity(CaptureActivity.intent(context, startVoice = true)) },
+            )
+        }
+
         AnimatedVisibility(
             visible = drawerOpen,
             enter = slideInVertically { it / 3 } + fadeIn(),
@@ -283,5 +322,32 @@ private fun expandNotifications(context: android.content.Context) {
     runCatching {
         val sbm = context.getSystemService("statusbar")
         Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sbm)
+    }
+}
+
+/** Offset above the navigation-bar inset: clears the Home dock (80 dp pill + 10 dp gap + 4 dp handle = 94 dp) by 12 dp. */
+private val CAPTURE_FAB_BOTTOM = 106.dp
+/** Matches Home's 28 dp side padding. */
+private val CAPTURE_FAB_END = 28.dp
+
+/** Round Capture button. Tap opens the Capture pop-up; long-press opens it already recording. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CaptureButton(onTap: () -> Unit, onHold: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier.size(52.dp)
+            .clip(CircleShape)
+            .background(Color(0xB3151C1F))
+            .border(1.dp, Sakin.glassStroke, CircleShape)
+            .semantics { contentDescription = "Capture (hold to record)" }
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onTap,
+                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.NoteAdd, contentDescription = null, tint = Sakin.claude, modifier = Modifier.size(24.dp))
     }
 }

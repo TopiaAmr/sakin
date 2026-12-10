@@ -8,7 +8,7 @@ Out of scope for now: Focus mode, and deeper Claude integration (presets, screen
 
 | Feature | Behaviour |
 |---|---|
-| **Capture (typed)** | The Claude card's text box gets a **Save** action next to Ask Claude. Typed text is saved word for word as one Item; no AI. |
+| **Capture (typed)** | The Claude card's text box gets a **Save** action next to Ask Claude. Typed text is saved word for word as one Item; no AI. | A floating **Capture button** (bottom-right, above the dock) on Home, Inbox and AI Today opens the Capture pop-up on tap and starts a Voice capture on long-press.
 | **Kind guessing** | It's a **Task** if the text starts with `todo`, `[]`, `- [ ]`, or contains a time; otherwise a **Note**. One tap switches it (in the confirmation and in the Inbox). |
 | **Time parsing (rules only)** | English and Egyptian Arabic, Western and Arabic-Indic digits. Must handle at least: `tomorrow 10am`, `today 5pm`, `at 14:30`, `in 2h`, `in 30 min`, `tonight`, `بكرة الساعة ١٠`, `النهاردة ٥`, `بعد ساعتين`, `بعد نص ساعة`, weekday names (`sunday`, `الأحد`). Times in the past roll forward to the next occurrence. The detected time phrase is shown highlighted, and removed from the Task title only if the owner confirms. Default: keep the text as typed and store the time separately. |
 | **Voice capture** | A 🎙 mic button on the Claude card and in the Capture pop-up. Hold-to-talk or tap-to-start/tap-to-stop, max 60 s. On-device Gemma (the `.litertlm` already on the phone has an audio encoder) turns the Recording into **one or more Items** in the language spoken (Egyptian Arabic, English, or mixed; no translation). |

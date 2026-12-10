@@ -37,6 +37,7 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device. The
 | **App drawer** | Swipe up. Search is instant and ranks matches by prefix, then word prefix, then substring, then initials ("ml" → Mobile Legends). |
 | **Expenses** | Swipe right from Home. A full SMS-based money view; see [Expenses](#expenses). |
 | **AI Today** | Swipe left from Home. The latest AI news and quick Medium tutorials; see [AI Today](#ai-today). |
+| **Capture button** | A round floating button above the Home dock on Home, Inbox and AI Today (hidden on Expenses, under the app drawer and while the keyboard is open). Tap opens the Capture pop-up; long-press starts a Voice capture. |
 
 ## The living background
 
