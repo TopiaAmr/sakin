@@ -143,7 +143,7 @@ fun InboxScreen(
             }
 
             if (items.isEmpty()) item(key = "empty") {
-                Text("Nothing saved yet. Type in the Claude card on Home and tap Save, or use the Capture tile.",
+                Text("Nothing saved yet. Tap the Capture button in the Home dock (hold it to record), or type in the Claude card and tap Save.",
                     style = Type.small, modifier = Modifier.padding(top = 8.dp))
             } else if (q.isNotEmpty() && shown.isEmpty()) item(key = "nomatch") {
                 Text("No match.", style = Type.small, modifier = Modifier.padding(top = 8.dp))
