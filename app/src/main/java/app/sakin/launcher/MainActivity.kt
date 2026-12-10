@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sakin.launcher.ui.AppDrawer
 import app.sakin.launcher.ui.ExpensesScreen
 import app.sakin.launcher.items.ItemsViewModel
+import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.ui.HomeScreen
 import app.sakin.launcher.ui.InboxScreen
 import app.sakin.launcher.ui.SakinTheme
@@ -57,7 +58,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { SakinTheme { LauncherRoot(vm) } }
         handleTestSms(intent)
-        if (intent?.getBooleanExtra(EXTRA_OPEN_INBOX, false) == true) itemsVm.requestInbox()
+        // A recreated activity gets the original intent again; only a fresh start may honour it.
+        if (savedInstanceState == null) openInboxIfAsked(intent)
+    }
+
+    /** Scrolls to the Inbox if a reminder notification asked for it, and uses the request up. */
+    private fun openInboxIfAsked(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_INBOX, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_INBOX)
+        itemsVm.requestInbox()
     }
 
     /** Developer hook: `am start -n app.sakin.launcher/.MainActivity --es test_sender X --es test_body Y`
@@ -111,6 +120,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.onResume()
+        Reminders.resyncIfExactChanged(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -118,7 +128,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) vm.homePressed()
         handleTestSms(intent)
         // A reminder notification was tapped.
-        if (intent.getBooleanExtra(EXTRA_OPEN_INBOX, false)) itemsVm.requestInbox()
+        openInboxIfAsked(intent)
     }
 
     companion object {
@@ -140,6 +150,7 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val exp by vm.exp.collectAsStateWithLifecycle()
     val itemsVm: ItemsViewModel = viewModel()
     val items by itemsVm.items.collectAsStateWithLifecycle()
+    val undo by itemsVm.undo.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = PAGE_HOME) { PAGE_COUNT }
     var drawerOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -204,9 +215,9 @@ private fun LauncherRoot(vm: LauncherViewModel) {
                     items = items,
                     onSetDone = itemsVm::setDone,
                     onDelete = itemsVm::delete,
-                    onRestore = itemsVm::restore,
-                    onPurgeRecording = itemsVm::purgeRecording,
-                    onUpdate = itemsVm::update,
+                    undo = undo,
+                    onUndo = itemsVm::undoDelete,
+                    onEdit = itemsVm::edit,
                 )
                 PAGE_FEED -> app.sakin.launcher.ui.FeedScreen(visible = pager.currentPage == PAGE_FEED)
                 else -> HomeScreen(
