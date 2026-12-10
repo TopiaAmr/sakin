@@ -3,10 +3,13 @@ package app.sakin.launcher.voice
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -16,6 +19,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+
+/** The microphone can't be used right now; [message] is fit to show the owner. */
+class MicBusyException(message: String) : Exception(message)
 
 /**
  * Records 16 kHz mono 16-bit PCM from the microphone into `filesDir/recordings/<timestamp>.wav` (max 60 s).
@@ -39,6 +45,8 @@ class Recorder(private val context: Context) {
     /** Starts recording. [onLimit] is called (on a background thread) when the 60 s limit ends it. Throws if the mic can't open. */
     @SuppressLint("MissingPermission")
     fun start(scope: CoroutineScope, onLimit: () -> Unit) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio != null && audio.mode == AudioManager.MODE_IN_CALL) throw MicBusyException("Can't record during a call.")
         val dir = File(context.filesDir, DIR).apply { mkdirs() }
         val file = File(dir, "${System.currentTimeMillis()}.wav")
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -48,8 +56,12 @@ class Recorder(private val context: Context) {
             max(minBuf, RATE / 5 * 2) // at least 200 ms
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); error("Microphone unavailable") }
-        rec.startRecording()
-        scope.launch(Dispatchers.IO) {
+        try { rec.startRecording() } catch (t: Throwable) { rec.release(); throw t }
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            rec.release(); throw MicBusyException("The microphone is in use by another app.")
+        }
+        // ATOMIC: even if the scope is cancelled right now, the body runs and releases the AudioRecord.
+        scope.launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
             var samples = 0L
             var peak = 0
             var hitLimit = false
@@ -58,7 +70,7 @@ class Recorder(private val context: Context) {
                     out.write(ByteArray(HEADER)) // patched at the end
                     val buf = ShortArray(RATE / 20) // 50 ms
                     val bytes = ByteArray(buf.size * 2)
-                    while (!stop.get()) {
+                    while (!stop.get() && isActive) {
                         val n = rec.read(buf, 0, buf.size)
                         if (n <= 0) break
                         var sum = 0.0

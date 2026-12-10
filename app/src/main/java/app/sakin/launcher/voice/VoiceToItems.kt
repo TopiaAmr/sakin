@@ -45,7 +45,10 @@ object VoiceToItems {
             val parsed = VoiceJson.parse(raw)
             if (parsed != null) return@audioSession VoiceJson.toItems(parsed, now, recordingPath)
             // Not JSON: ask for a plain transcript and keep it as one Note (or use what the model said).
-            val text = runCatching { s.ask(PROMPT_TRANSCRIBE, bytes) }.getOrDefault("").ifBlank { VoiceJson.stripFences(raw) }
+            val transcript = try { s.ask(PROMPT_TRANSCRIBE, bytes) }
+                catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                catch (_: Throwable) { "" }
+            val text = transcript.ifBlank { VoiceJson.stripFences(raw) }
             if (text.isBlank()) emptyList()
             else listOf(VoiceItem(NewItem(ItemKind.NOTE, text.trim(), null, recordingPath, ItemSource.VOICE), null))
         }

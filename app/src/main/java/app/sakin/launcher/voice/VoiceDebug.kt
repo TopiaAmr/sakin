@@ -14,6 +14,8 @@ object VoiceDebug {
 
     fun run(context: Context, wavArg: String?) {
         val app = context.applicationContext
+        // Belt and braces: the caller already checks this, but a release build must never run the hook.
+        if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         CoroutineScope(Dispatchers.Default).launch {
             val dir = File(app.getExternalFilesDir(null), "voice_test")
             val files = if (wavArg != null) listOf(File(wavArg).let { if (it.isAbsolute) it else File(dir, wavArg) })

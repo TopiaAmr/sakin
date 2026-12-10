@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +74,9 @@ import app.sakin.launcher.items.Reminders
 import app.sakin.launcher.items.TimeParser
 import app.sakin.launcher.voice.Recorder
 import app.sakin.launcher.voice.RecordingPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val rowBg = Color(0xFF141B1E)
 private val deleteRed = Color(0xFFC96A6A)
@@ -217,7 +220,9 @@ fun InboxScreen(
 @Composable
 private fun RecordingButton(path: String) {
     val context = LocalContext.current
-    val exists = remember(path) { Recorder.resolve(context, path) != null }
+    // The file check is disk I/O: done off the main thread, not while composing.
+    val exists by produceState(false, path) { value = withContext(Dispatchers.IO) { Recorder.resolve(context, path) != null } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { RecordingPlayer.stop() }
     if (!exists) return
     val playing = RecordingPlayer.playing == path
     DisposableEffect(path) { onDispose { if (RecordingPlayer.playing == path) RecordingPlayer.stop() } }

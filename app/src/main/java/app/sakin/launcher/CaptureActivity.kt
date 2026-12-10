@@ -71,18 +71,26 @@ class CaptureActivity : ComponentActivity() {
 
     /** Counts requests to start recording (tile long-press), so a second one while open starts it too. */
     private val voiceRequests = mutableIntStateOf(0)
+    /** A capture started by the tile's long-press never auto-saves; the owner always taps Save. */
+    private var voiceManual = false
+
+    private fun requestVoice(i: Intent) {
+        voiceManual = i.action == TileService.ACTION_QS_TILE_PREFERENCES
+        voiceRequests.intValue++
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         normalizeTileIntent(intent)
         // When true (long-press on the tile), start a Voice capture as soon as the pop-up is up.
-        if (wantsVoice(intent)) voiceRequests.intValue++
+        // Only a fresh launch starts recording: a recreated Activity (savedInstanceState != null) must not restart it.
+        if (savedInstanceState == null && wantsVoice(intent)) requestVoice(intent)
 
         setContent {
             SakinTheme {
                 val voice = rememberVoiceCapture()
                 // Long-press on the tile: begin recording at once (asks for the microphone first if needed).
-                LaunchedEffect(voiceRequests.intValue) { if (voiceRequests.intValue > 0) voice.begin() }
+                LaunchedEffect(voiceRequests.intValue) { if (voiceRequests.intValue > 0) voice.begin(autoSave = !voiceManual) }
                 Box(
                     Modifier.fillMaxSize().background(Color(0x99000000))
                         // While a Voice capture is under way a stray tap outside must not throw it away.
@@ -93,6 +101,7 @@ class CaptureActivity : ComponentActivity() {
                     CaptureSheet(
                         voice = voice,
                         onSaveAll = { items ->
+                            voice.saved() // first: leaving the screen must not delete the Recording these Items point to
                             lifecycleScope.launch {
                                 ItemStore.get(this@CaptureActivity).add(items)
                                 Toast.makeText(this@CaptureActivity, if (items.size == 1) "Saved to Inbox" else "Saved ${items.size} Items to Inbox", Toast.LENGTH_SHORT).show()
@@ -119,7 +128,7 @@ class CaptureActivity : ComponentActivity() {
         super.onNewIntent(intent)
         normalizeTileIntent(intent)
         setIntent(intent)
-        if (wantsVoice(intent)) voiceRequests.intValue++
+        if (wantsVoice(intent)) requestVoice(intent)
     }
 
     /** Long-pressing the tile makes Android open this activity with QS_TILE_PREFERENCES; treat that as start_voice. */

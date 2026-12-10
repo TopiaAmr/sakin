@@ -128,7 +128,8 @@ class ItemStore private constructor(context: Context) : SQLiteOpenHelper(context
     }
 
     suspend fun purgeRecording(item: Item) = withContext(Dispatchers.IO) {
-        item.recordingPath?.let { deleteRecordingFile(it) }
+        // One Voice capture can make several Items that share a Recording: keep the file while any of them remains.
+        item.recordingPath?.let { if (query("recording_path = ?", arrayOf(it)).isEmpty()) deleteRecordingFile(it) }
     }
 
     fun markNotified(id: Long) {

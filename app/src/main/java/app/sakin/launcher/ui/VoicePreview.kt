@@ -69,17 +69,24 @@ fun VoiceMicButton(voice: VoiceCapture, modifier: Modifier = Modifier, size: and
     Box(
         modifier.size(size).clip(CircleShape).background(if (recording) recordRed else Sakin.glass)
             .pointerInput(voice) {
-                detectTapGestures(onPress = {
-                    if (voice.state is VoiceState.Recording) {
-                        tryAwaitRelease(); voice.finish()
-                    } else {
-                        val t0 = System.currentTimeMillis()
-                        voice.begin()
-                        tryAwaitRelease()
-                        // Held for a moment = hold-to-talk: letting go stops. A quick tap leaves it recording.
-                        if (voice.state is VoiceState.Recording && System.currentTimeMillis() - t0 >= HOLD_MS) voice.finish()
-                    }
-                })
+                // Starts on a tap or a long-press, never on touch-down, so a pager swipe that begins on the button
+                // can't open the microphone. Long-press = hold to talk: letting go stops, a cancelled press discards.
+                var holding = false
+                detectTapGestures(
+                    onPress = {
+                        holding = false
+                        val released = tryAwaitRelease()
+                        if (holding) {
+                            holding = false
+                            if (released) voice.finish() else voice.cancel()
+                        }
+                    },
+                    onLongPress = {
+                        if (voice.state is VoiceState.Recording) voice.finish()
+                        else { holding = true; voice.begin() }
+                    },
+                    onTap = { if (voice.state is VoiceState.Recording) voice.finish() else voice.begin() },
+                )
             },
         contentAlignment = Alignment.Center
     ) {
@@ -90,8 +97,6 @@ fun VoiceMicButton(voice: VoiceCapture, modifier: Modifier = Modifier, size: and
         )
     }
 }
-
-private const val HOLD_MS = 450L
 
 /**
  * Everything a Voice capture shows except the mic button: the recording meter, the processing state, the
@@ -110,7 +115,7 @@ fun VoicePanel(voice: VoiceCapture, onSave: (List<NewItem>) -> Unit, modifier: M
             Spacer(Modifier.height(10.dp))
             TextButton("Cancel") { voice.cancel() }
         }
-        is VoiceState.Preview -> VoicePreview(s.items, onSave = onSave, onDiscard = { voice.discard() }, modifier = modifier)
+        is VoiceState.Preview -> VoicePreview(s.items, autoSave = voice.autoSave, leftTick = voice.leftTick, onSave = onSave, onDiscard = { voice.discard() }, modifier = modifier)
         is VoiceState.Failed -> Column(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Text(s.message, style = Type.body)
             Spacer(Modifier.height(10.dp))
@@ -184,6 +189,10 @@ fun VoicePreview(
     onSave: (List<NewItem>) -> Unit,
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
+    /** False = never save by itself (the owner always taps Save). */
+    autoSave: Boolean = true,
+    /** Changes when the screen was left; counts as a touch so the countdown stops. */
+    leftTick: Int = 0,
 ) {
     val context = LocalContext.current
     val now = remember(items) { System.currentTimeMillis() }
@@ -213,7 +222,8 @@ fun VoicePreview(
         } else onSave(out)
     }
 
-    val counting = !touched && !hasTime
+    LaunchedEffect(leftTick) { if (leftTick > 0) touched = true }
+    val counting = autoSave && !touched && !hasTime
     LaunchedEffect(counting, items) {
         if (!counting) return@LaunchedEffect
         while (seconds > 0) { delay(1000); seconds-- }
@@ -278,6 +288,7 @@ fun VoicePreview(
             Text(
                 when {
                     hasTime -> "Check the time, then tap Save."
+                    !autoSave -> "Tap Save when it looks right."
                     counting -> "Saving in ${seconds}s. Touch anything to stop."
                     else -> ""
                 },

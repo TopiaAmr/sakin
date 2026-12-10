@@ -37,4 +37,19 @@ class VoiceJsonTest {
         assertNotNull(items[0].item.dueAt)
         assertEquals("recordings/x.wav", items[0].item.recordingPath)
     }
+
+    @Test fun contentIsAnAliasForText() {
+        val p = VoiceJson.parse("""[{"kind":"NOTE","content":"buy milk"}]""")!!
+        assertEquals("buy milk", p[0].text)
+    }
+
+    @Test fun nonEmptyArrayWithNothingUsableIsNull() {
+        assertNull(VoiceJson.parse("""[{"foo":"bar"},{"text":"  "}]"""))
+        assertNull(VoiceJson.parse("""[1,2]"""))
+    }
+
+    @Test fun timePhraseMakesATaskWithoutKind() {
+        val p = VoiceJson.parse("""[{"text":"Call Ahmed","time_phrase":"tomorrow at 5"}]""")!!
+        assertEquals(ItemKind.TASK, p[0].kind)
+    }
 }

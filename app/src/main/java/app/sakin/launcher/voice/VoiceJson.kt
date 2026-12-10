@@ -43,7 +43,7 @@ object VoiceJson {
         val out = ArrayList<Parsed>()
         for (o in objects) {
             val m = o as? Map<*, *> ?: continue
-            val text = (m["text"] as? String)?.trim().orEmpty()
+            val text = ((m["text"] ?: m["content"]) as? String)?.trim().orEmpty()
             if (text.isEmpty() || !seen.add(text.lowercase())) continue // the model sometimes repeats an item
             val phrase = (m["time_phrase"] as? String)?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
             val kind = when ((m["kind"] as? String)?.trim()?.uppercase()) {
@@ -54,6 +54,8 @@ object VoiceJson {
             out += Parsed(kind, text, phrase)
             if (out.size >= MAX_ITEMS) break
         }
+        // Items were there but none usable (wrong keys, empty texts): treat it as not-JSON so the fallback runs.
+        if (out.isEmpty() && objects.isNotEmpty()) return null
         return out
     }
 
