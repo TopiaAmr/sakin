@@ -1,39 +1,170 @@
 # Sakin — a calm Android launcher
 
-**Sakin** (ساكن, "still, calm") is a personal Android home screen. It has a living star sky that writes **Topia** and **Asia**, a Claude card, apps that come to you by time of day, instant search, and an expense tracker that reads bank SMS and categorizes them with an on-device AI model. It also captures notes and tasks by typing or by voice, with reminders, a next-meeting line and one-tap quick actions.
+**Sakin** (ساكن, "still, calm") is an Android home screen that stays quiet until you need it: a living star sky, a clean Home, instant search, and one-second capture of notes and tasks. Everything runs on the phone, including the small AI model that sorts bank-SMS expenses and turns voice into tasks. It is a personal project, shared as-is under the MIT license. Kotlin, Jetpack Compose, Material 3; no root needed.
 
-Nothing personal leaves the phone. SMS are parsed and categorized on-device, and voice is turned into text on-device too. The only network calls are the USD/EGP rate and the weather, and neither carries any personal data.
+- **Living sky** with 6 styles (words written in stars, solar system, aurora, constellations, calm gradient, off) that follows the real sun, moon and weather.
+- **Spotlight-style search**: swipe down on Home to find apps, contacts, notes, phone settings, answers (calculator, conversions) and maps.
+- **Clean Home**: just the clock, a Claude card and quick actions; double-tap empty space to show or hide your apps.
+- **Capture** notes and tasks by text or by voice, with reminders and a Quick Settings tile.
+- **Inbox** page for every note and task, with Done, Undo and share.
+- **Expenses** from bank SMS, categorised on the phone by a Gemma model (optional download).
+- **AI Today**: a feed of AI news and tutorials.
+- **Settings** with a switch for every feature, and **light and dark** themes.
 
-- Kotlin, Jetpack Compose, Material 3.
-- minSdk 31, targetSdk 36.
-- No root needed.
-
----
-
-## Contents
-
-1. [Features](#features)
-2. [The living background](#the-living-background)
-3. [AI Today](#ai-today)
-4. [Expenses](#expenses)
-5. [Capture & Tasks](#capture--tasks)
-6. [Voice capture](#voice-capture)
-7. [Next meeting](#next-meeting)
-8. [Quick actions](#quick-actions)
-9. [Search](#search)
-10. [Light and dark](#light-and-dark)
-11. [Settings](#settings)
-12. [On-device AI (Gemma)](#on-device-ai-gemma)
-13. [Build, install, set as Home](#build-install-set-as-home)
-14. [Release build and performance](#release-build-and-performance)
-15. [Developer hooks (debug builds only)](#developer-hooks-debug-builds-only)
-16. [Privacy](#privacy)
-17. [Known limitations](#known-limitations)
-18. [Project layout](#project-layout)
+**Contents:** [Install on your phone](#install-on-your-phone) · [Gemma model](#the-gemma-model-optional) · [Using Sakin](#using-sakin) · [Privacy](#privacy) · [Customising](#customising) · [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) · [Project structure](#project-structure) · [License](#license)
 
 ---
 
-## Features
+## Install on your phone
+
+You build Sakin yourself and install it over USB. No Android experience beyond the steps below is needed.
+
+**You need**
+
+- A computer with [Android Studio](https://developer.android.com/studio). It brings its own JDK (the build uses Java 17) and can install the Android SDK for you (Settings → Languages & Frameworks → Android SDK; the project compiles against API 37.1).
+- An Android phone running **Android 12 or newer** (`minSdk` 31; the app targets API 36) and a USB cable.
+- Git.
+
+**1. Prepare the phone**
+
+1. Settings → About phone → tap **Build number** seven times to unlock Developer options.
+2. Settings → System → Developer options → turn on **USB debugging**.
+3. Plug the phone in and accept the "Allow USB debugging?" prompt.
+
+**2. Get the code**
+
+```bash
+git clone https://github.com/TopiaAmr/sakin.git
+cd sakin
+```
+
+**3. Build and install** (pick one)
+
+- **Android Studio:** open the `sakin` folder, wait for the Gradle sync, pick your phone in the device list, press **Run**. Studio writes `local.properties` (your SDK path) for you.
+- **Command line:** make sure `local.properties` exists with `sdk.dir=/path/to/Android/sdk` (Android Studio creates it when you open the project once), then:
+
+  ```bash
+  # macOS; on Linux/Windows point JAVA_HOME at Android Studio's bundled "jbr" folder
+  export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+  ./gradlew installDebug                 # debug build, straight to the connected phone
+  ```
+
+  or build the optimised release APK and install it with `adb` (it is in `<sdk>/platform-tools`):
+
+  ```bash
+  ./gradlew :app:assembleRelease
+  adb install -r app/build/outputs/apk/release/app-release.apk
+  ```
+
+**About release signing.** The release build is signed with the **debug key** (`signingConfig = signingConfigs.getByName("debug")` in `app/build.gradle.kts`). That is why it installs over a debug build without losing data, and it needs no keystore setup. Using your own keystore is **not wired up**: if you want to, add a `signingConfigs` block and point `release` at it yourself. Do not commit the keystore (`*.keystore` and `*.jks` are git-ignored). Release is also what turns on R8 shrinking, so it is the faster build; use it for daily driving.
+
+**4. Make Sakin your Home app**
+
+- On the phone: Settings → Apps → Default apps → **Home app** → **Sakin**; or press the Home button and choose Sakin → **Always**.
+- Over adb: `adb shell cmd role add-role-holder android.app.role.HOME app.sakin.launcher`
+- To go back, pick your old launcher in the same place.
+
+**Permissions.** Every permission is optional: a feature whose permission you refuse stays off and the rest keeps working. Sakin asks for the first group on first run and the rest the first time you use the feature.
+
+| Permission | Why | When |
+|---|---|---|
+| `READ_SMS`, `RECEIVE_SMS` | The Expenses page: reads bank SMS on the phone | First run, on the Expenses page |
+| `POST_NOTIFICATIONS` | Task reminders and new-transaction notifications (Android 13+) | With the SMS prompt, and for reminders |
+| *Usage access* (`PACKAGE_USAGE_STATS`, a special-access screen) | "For now": apps ranked by your use at this hour | A prompt on Home |
+| `RECORD_AUDIO` | Voice capture, only while you record | First voice capture |
+| `READ_CALENDAR` | The Next meeting line | A prompt on Home |
+| `READ_CONTACTS` | Contacts in Search | First time from the Search panel |
+| `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` | Reminders at the exact minute | First timed Task, only if Android asks (automatic on 13+) |
+| `RECEIVE_BOOT_COMPLETED` | Put reminders back after a reboot | none, automatic |
+| `SET_ALARM` | The Pomodoro quick action | none, automatic |
+| `QUERY_ALL_PACKAGES` | List your installed apps for Home, the drawer and Search | none, automatic |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Weather, USD rate, AI Today feed, model download (see [Privacy](#privacy)) | none, automatic |
+| `FOREGROUND_SERVICE(_DATA_SYNC)` | Keeps the model download running | During a download |
+
+## The Gemma model (optional)
+
+Expenses categorisation and Voice capture use an on-device model, **Gemma 4 E2B-it** (about 2.6 GB, LiteRT-LM format). It is not in the repo and not in the APK.
+
+**In the app (recommended).** Settings → **Voice & AI** → **Download Gemma 4 E2B (2.6 GB)**. It asks first if you are on mobile data. You can pause, cancel and come back later: it resumes where it stopped, even after a restart. It needs about 2.7 GB free, downloads from a pinned Hugging Face URL (`huggingface.co/litert-community/gemma-4-E2B-it-litert-lm`, one fixed commit), checks the **SHA-256** after the last byte and deletes the file if it does not match.
+
+**By hand.** Put a `*.litertlm` file in the app's external files folder. Start Sakin once so the folder exists, then:
+
+```bash
+adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/app.sakin.launcher/files/
+```
+
+Any `*.litertlm` file in that folder is used (the app lists the folder each time, no restart needed); it was tested with Gemma 4 E2B-it.
+
+**Without the model** everything else works: search, capture by typing, Inbox, reminders, the sky, AI Today, and Expenses parsing plus rule-based categories. What needs the model: voice capture, and AI categorising of merchants the rules don't know (they stay *Uncategorized*).
+
+## Using Sakin
+
+| Gesture | What happens |
+|---|---|
+| **Swipe down** on Home | Search panel (apps, contacts, notes, settings, calculator, maps, web) |
+| **Swipe up** on Home | App drawer |
+| **Double-tap empty Home space** | Show or hide your apps on Home (hidden by default) |
+| **Long-press empty Home space** | Menu: Settings, Animation, Show/Hide apps |
+| **Swipe right** | Inbox, then Expenses (if on) |
+| **Swipe left** | AI Today (if on) |
+| **Tap the clock** | Open alarms |
+| **Long-press the clock** | Living background on or off |
+| **Tap the Capture button** (in the dock) | Capture pop-up: type a note or task |
+| **Hold the Capture button** | Start a Voice capture |
+| **Long-press the Quick actions row** | Choose your quick actions |
+
+The pages, left to right, are **Expenses | Inbox | Home | AI Today**; Home is the start page, and Expenses and AI Today can be switched off. Add the **Capture** tile to Quick Settings by swiping down twice → pencil → drag **Capture** in; long-press it for a Voice capture.
+
+**Settings** (long-press empty Home space → Settings) has a section per area, each with its own switches: Home, Animation (sky style and words), Capture & Tasks (reminders), Voice & AI (model, GPU, voice, AI categorising), Search, Next meeting, Expenses, AI Today, Appearance (System / Light / Dark), Gestures, Privacy and About.
+
+The **Claude card** on Home sends your text to the Claude app if it is installed; Sakin works without it.
+
+## Privacy
+
+Sakin has no account, no analytics and no server of its own.
+
+- **On the phone only:** SMS, expenses, notes, tasks, recordings, contacts and calendar data. SMS are parsed into a local SQLite database; Gemma runs fully offline; recordings are private files deleted after 7 days; contacts are held in memory while searching.
+- **Network, with no personal data or identifiers** (verified against the code):
+  - `api.open-meteo.com` and `air-quality-api.open-meteo.com`: weather and dust, for a fixed city coordinate (the phone's location is never read).
+  - `open.er-api.com`: the daily USD/EGP rate.
+  - `huggingface.co` (and its CDN): only if you tap **Download** for the model.
+  - AI Today feeds, only while that page is on: `openai.com`, `deepmind.google`, `blog.google`, `techcrunch.com`, `theverge.com`, `hn.algolia.com`, `medium.com`.
+  - Your search text goes out only if you tap **Search Google** or **Ask Claude**, which hand it to your browser or the Claude app.
+- **Backups:** the Gemma model (external files folder) and the Search panel's recent results are excluded from Android backup and device transfer (`backup_rules.xml`, `data_extraction_rules.xml`). Everything else in the app's private storage follows the phone's normal backup settings.
+- **Not in this repo:** personal data, sample messages, account numbers, models, keystores (see `.gitignore`).
+
+## Customising
+
+- **Sky words.** Settings → Animation → type one to three words (default `Sakin`). Stored as `sky_words`, separated by `|`, each cut to 10 characters. Arabic works.
+- **Your city.** The sky's weather, and the sunrise/sunset fallback, use fixed coordinates, Cairo by default. To change them:
+  - `app/src/main/java/app/sakin/launcher/ambient/Ambient.kt`, in `companion object`: set `LAT` and `LON` (currently `30.04` and `31.24`).
+  - Same file, near the bottom: `approxSunrise` / `approxSunset` are an offline fallback tuned to Cairo (UTC+2); adjust them if you want the no-network sky to match your city.
+  - Open-Meteo picks the time zone from the coordinates, so nothing else is needed.
+- **Bank SMS parsers.** `expenses/SmsParser.kt`. Parsing is regex-based, per bank: add the sender's name to `bankSenders` (so a transfer or purchase from it is treated as a bank notice) and add a regex for its message wording next to the existing EGBANK / HSBC / Vodafone Cash ones, returning a `Txn`. Test it in `app/src/test` with made-up messages only. Currently covered: EGBANK, HSBC, Vodafone Cash, InstaPay, plus generic "debited / credited" wording in English and Arabic. Debug builds can replay a message: see [Developer hooks](#developer-hooks-debug-builds-only).
+- **Categories.** `expenses/Categorizer.kt`: the `Categories` object lists them, and `rules` maps merchant keywords to a category before Gemma is asked. Currency is EGP (USD is converted); other currencies are not handled.
+- **AI Today topics.** `MEDIUM_TAGS` and the RSS list in `feed/FeedRepository.kt`.
+- **Quick actions.** `quickactions/QuickActions.kt` lists them and the default set.
+
+## Troubleshooting
+
+- **Gradle hangs for more than ~10 minutes:** `./gradlew --stop`, then run the command again.
+- **"SDK location not found":** create `local.properties` containing `sdk.dir=/path/to/Android/sdk`, or open the project once in Android Studio.
+- **Wrong Java version:** point `JAVA_HOME` at Android Studio's bundled JDK (the `jbr` folder), as above.
+- **`compileReleaseArtProfile` fails:** `./gradlew --stop` then `./gradlew --refresh-dependencies :app:assembleRelease`.
+- **"Model not found" / the model card says not installed:** the file must end in `.litertlm` and sit directly in `/sdcard/Android/data/app.sakin.launcher/files/`. Open Sakin once before pushing so the folder exists. A partly downloaded `.part` file is not used.
+- **Model download stops:** it needs a network and ~2.7 GB free; open Settings → Voice & AI to see the state and resume. It gives up after ten attempts with no progress.
+- **AI is slow or crashes on the GPU:** Sakin tries the GPU first and falls back to the CPU on its own after one failure. Settings → Voice & AI → **Use GPU** off forces the CPU.
+- **Reminders don't ring:** Settings → Capture & Tasks shows the status. If Android shows an *Alarms & reminders* screen, allow it for Sakin; allow notifications; make sure Reminders is on. Some phone makers also kill background apps, so exempt Sakin from battery optimisation.
+- **Back to your old launcher / Sakin won't become Home:** Settings → Apps → Default apps → Home app. If the phone still shows the old one, press Home and choose Sakin → Always. After an install over a different signing key, uninstall first.
+- **Apps are missing on Home:** that is the default; double-tap empty space to show them, or swipe up for the drawer.
+
+---
+
+# How it works
+
+The sections below describe each feature and its code, for people who want to read or change it. See also [`GLOSSARY.md`](GLOSSARY.md) (the words used in code and UI) and [`CLAUDE.md`](CLAUDE.md) (conventions for contributors and AI agents).
+
+## Features in detail
 
 | Area | What it does |
 |---|---|
@@ -60,7 +191,7 @@ Nothing personal leaves the phone. SMS are parsed and categorized on-device, and
 
 *"Written in the stars."* — `ambient/LivingBackground.kt`, `ambient/Ambient.kt`
 
-The sky follows the real sun over Cairo:
+The sky follows the real sun over the configured city (Cairo by default; see [Customising](#customising)):
 
 - **Night:** near-black navy.
 - **Dawn and dusk:** a warm afterglow low in the sky.
@@ -81,18 +212,18 @@ The moon shows its real phase. A faint band of light crosses the sky.
 
 `living_bg = false` also means Off, whatever `sky_style` says. An unknown or missing `sky_style` is the default.
 
-**Custom words.** `sky_words` holds one to three words separated by `|` (default `Topia|Asia`). Each word is trimmed, empty ones are dropped, and each is cut to 10 characters; if nothing is left the default is used. Arabic works: the cursive face has no Arabic letters, so Arabic words use a bold sans-serif face, and the pen writes them right to left.
+**Custom words.** `sky_words` holds one to three words separated by `|` (default `Sakin`). Each word is trimmed, empty ones are dropped, and each is cut to 10 characters; if nothing is left the default is used. Arabic works: the cursive face has no Arabic letters, so Arabic words use a bold sans-serif face, and the pen writes them right to left.
 
 **Preview tiles.** `SkyPreview(style, words, modifier)` is a live 9:16 miniature (120 dp wide) drawn by the same code, and `SkyStylePicker(selected, onSelect, words)` shows the six as a scrolling row with names and a ring on the selected one. A tile animates only while it is on screen and the app is resumed.
 
-**The names.** The sky alternates between **Topia** and **Asia**. Each word lives for about 18 seconds:
+**The words.** The sky writes your words in turn (with a single word, as by default, it writes that word again each round). Each word lives for about 18 seconds:
 
 1. A glowing terracotta "pen" sweeps left to right, and stars leave their places in the sky to fly in behind it, each with a short comet tail.
 2. The finished word holds and breathes gently for about 5 seconds.
 3. The stars drift back to their places, left to right, and the sky rests for a moment with only the planets moving.
-4. The pen writes the other word.
+4. The pen writes the next word.
 
-Both words have the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. The words are yours to choose; see **Sky styles** below.
+Every word has the same letter size and star spacing, and sit in the empty band between the Claude card and the apps. By day the stars are drawn bigger and whiter with a warm halo, so the words stand out against the blue sky. The words are yours to choose; see Custom words above.
 
 **The solar system.** Behind the words, a tilted solar system turns around a soft warm Sun:
 
@@ -100,7 +231,6 @@ Both words have the same letter size and star spacing, and sit in the empty band
 - One Earth year takes 22 seconds. The other planets keep their real speed ratios, softened by a square root so Neptune still visibly moves (about 4.7 minutes per orbit).
 - Planets behind the Sun are drawn smaller and dimmer than those in front, and each one is shaded on the side away from the Sun.
 - Orbit rings are faint, a little stronger at night. Cloud and dust dim the whole system.
-- It replaces the old time-of-day sun glow; the moon still rises at night.
 
 **How weather changes the scene:**
 
@@ -114,8 +244,8 @@ Both words have the same letter size and star spacing, and sit in the empty band
 
 **Data:**
 
-- Weather is fetched every 10 minutes while Home is visible and cached for 30 minutes.
-- It uses fixed **Cairo centre coordinates (30.04, 31.24)**. The phone's location is never read.
+- Weather is refreshed at most every 30 minutes and cached.
+- It uses fixed coordinates, **downtown Cairo (30.04, 31.24)** by default (`Ambient.LAT` / `Ambient.LON`). The phone's location is never read.
 - If the network is down, the scene uses the last cached weather and an approximate seasonal sunrise and sunset.
 
 **Cost:**
@@ -280,7 +410,7 @@ Start one with the mic on the Claude card or in the Capture pop-up (tap to start
 
 **Recordings** are attached to the Items they made and can be replayed from the Inbox. They are deleted after **7 days**; the Items stay.
 
-**Speed.** Measured on the Pixel: the model loads in about 1.8 s, and one clip takes **5–9 s in total**.
+**Speed.** Measured on one phone: the model loads in about 1.8 s, and one clip takes **5–9 s in total**.
 
 **Known limit.** Arabic numbers are sometimes misheard (for example 10 heard as 12). That is why a preview with a time waits for you to check it.
 
@@ -401,89 +531,21 @@ adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/app.sakin.launcher/files/
 - The engine is closed after each run to free memory.
 - **Voice capture shares this engine.** It starts the engine with the audio encoder, always on the CPU; if the GPU fails there, a separate pref (`gpu_audio_failed`) is set so Expenses keeps its GPU.
 
-## Build, install, set as Home
+## Release build
 
-**Requirements:**
-
-- Android Studio's bundled JDK.
-- Android SDK.
-- A phone with USB debugging enabled.
-
-```bash
-export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-```
-
-```bash
-./gradlew :app:assembleRelease
-```
-
-```bash
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-
-**Set it as the default Home:**
-
-- **On the phone:** Settings → Apps → Default apps → Home app → **Sakin**.
-- **Over adb:**
-  ```bash
-  adb shell cmd role add-role-holder android.app.role.HOME app.sakin.launcher
-  ```
-
-**To go back,** pick the stock launcher in the same Settings screen.
-
-**Permissions.** SMS (read and receive), notifications and *Usage access* (Settings → Special app access) are asked for on first run. The rest are asked for the first time you use the feature:
-
-| Permission | Used for |
-|---|---|
-| `RECORD_AUDIO` | Voice capture, only while you are recording |
-| `READ_CALENDAR` | The Next meeting line |
-| `READ_CONTACTS` | Contacts in Search; asked from the Search panel, and never stored or sent |
-| `POST_NOTIFICATIONS` | Task reminders and new-transaction notifications (Android 13+) |
-| `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` | Exact Task reminders |
-| `RECEIVE_BOOT_COMPLETED` | Putting reminders back after a reboot |
-| `SET_ALARM` | The Pomodoro quick action |
-
-## Release build and performance
-
-**Release build settings** (`app/build.gradle.kts`):
+Settings in `app/build.gradle.kts`:
 
 - **R8 full mode** with `isShrinkResources`, plus a **baseline profile** installed through `profileinstaller`.
-- Release is signed with the debug key, so it installs over a debug build without losing data. Use a real keystore before sharing the APK.
+- Release is signed with the debug key, so it installs over a debug build without losing data. There is no keystore option; change `signingConfig` yourself if you need one.
 - `./gradlew :app:assembleRelease -PcheckR8` builds the identical minified app but debuggable, so the developer hooks work on it.
+- `tools/measure.sh <apk> <label>` measures cold start, jank and memory over adb with scripted swipes (it uses the Android SDK's `adb` at `~/Library/Android/sdk`).
 
 **Keep rules that matter** (`app/proguard-rules.pro`):
 
 - `com.google.ai.edge.litertlm.**` and `com.google.ai.edge.litert.**`: native code calls into these by name.
-- `androidx.work.impl.**` and `RoomDatabase` constructors. WorkManager is pulled in by Play asset delivery; when R8 stripped `WorkDatabase_Impl`, the release build crashed at startup.
+- `androidx.work.impl.**` and `RoomDatabase` constructors: WorkManager builds its database reflectively; when R8 stripped `WorkDatabase_Impl`, the release build crashed at startup.
 
-**Build workarounds:**
-
-- **AGP `SdkDependencyDataGeneratorTask` fails with a Tink `NoClassDefFoundError`.** Fixed with `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
-- **`compileReleaseArtProfile` fails with a bundletool / shadow error.** Run:
-  ```bash
-  ./gradlew --stop
-  ```
-  ```bash
-  ./gradlew --refresh-dependencies :app:assembleRelease
-  ```
-
-**Measured on a Pixel (Android 17)** with `tools/measure.sh` (cold start, then scripted swipes across Home, the drawer and Expenses):
-
-| | Debug | Release |
-|---|---|---|
-| Launcher appears | 415 ms | **197 ms** |
-| Expense load (≈2,700 SMS transactions) | 3.4 s ×2 | **0.84 s ×1** |
-| Janky frames while swiping | 11.2% | **1.1%** |
-| p90 / p99 frame | 26 / 57 ms | **11 / 22 ms** |
-| Memory (PSS) | 156 MB | **109 MB** |
-
-- **Home idle with the star animation running:** 1.2–1.9% janky frames, p90 12–14 ms, about 20% of one CPU core.
-- **Swiping between Expenses, Home and AI Today, with the sky animating:** 0.6% janky frames, p90 12 ms.
-- **Pressing Home again** triggers no reload. Expenses reload only when the SMS inbox signature changes.
-
-```bash
-tools/measure.sh app/build/outputs/apk/release/app-release.apk "label"
-```
+**Build workaround.** AGP's `SdkDependencyDataGeneratorTask` fails with a Tink `NoClassDefFoundError`; fixed with `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
 
 ## Developer hooks (debug builds only)
 
@@ -531,78 +593,47 @@ Put the clips in `/sdcard/Android/data/app.sakin.launcher/files/voice_test/`. Wi
 
 **Dump how every SMS was read:** create an empty file named `debug_dump` in `/sdcard/Android/data/app.sakin.launcher/files/`. The next load writes `parsed.tsv` next to it. Delete both afterwards, because `parsed.tsv` contains your messages.
 
-## Privacy
-
-- **SMS:** read and parsed on the phone and stored in a local SQLite database. They are never uploaded.
-- **AI:** Gemma runs fully offline. It is given the merchant name and the SMS text, or a Recording, and nothing leaves the phone.
-- **Items, Recordings and calendar data never leave the phone.** Items are in a local SQLite database, Recordings are files in the app's private storage (deleted after 7 days), and the calendar is only read to show the Next meeting line.
-- **Contacts never leave the phone.** Search reads them locally to match what you type, keeps them in memory until they change, and does not store, log or upload them. Calling, messaging and WhatsApp only open those apps with the number filled in.
-- **Search text** is only sent out if you tap **Search Google** or **Ask Claude**, which hand it to the browser or the Claude app.
-- **Microphone:** used only while you are recording. Audio is processed on the phone.
-- **Outgoing requests**, with no identifiers:
-  - `api.open-meteo.com` and `air-quality-api.open-meteo.com`, for weather and dust at fixed Cairo coordinates.
-  - `open.er-api.com`, for the USD rate.
-  - `huggingface.co` (and its CDN), only if you tap **Download** for the Gemma model; no identifiers are sent.
-  - The AI Today sources: `openai.com`, `deepmind.google`, `blog.google`, `techcrunch.com`, `theverge.com`, `hn.algolia.com` and `medium.com`. These are plain public feed requests with no account or identifiers.
-- **Kept out of the repo:** personal data, sample messages, account numbers, the model and keystores (see `.gitignore`).
-
 ## Known limitations
 
 - **EGBANK "InstaPay Transfer" SMS never name the recipient,** so those transfers stay Uncategorized until you file them.
 - **Owner detection works by name.** A transfer to someone with the same first two names as you counts as internal.
-- **Past USD amounts use today's rate.**
-- **The weather is for central Cairo,** not your exact location.
+- **Past USD amounts use today's rate**, and USD/EGP is the only currency pair.
+- **The weather is for one fixed city,** not your exact location.
 - **The release APK is signed with the debug key.**
-- **Voice capture can mishear Arabic numbers** (for example 10 as 12), so a preview with a time always waits for Save.
-- **Voice capture needs the Gemma model file** on the phone, and takes 5–9 seconds per clip.
+- **Voice capture can mishear Arabic numbers** (for example 10 as 12), so a preview with a time always waits for Save. It needs the Gemma model and takes 5-9 seconds per clip.
 
-## Project layout
+## Project structure
 
 ```
 app/src/main/java/app/sakin/launcher/
-├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), dev hooks
+├── MainActivity.kt            pager (Expenses | Inbox | Home | AI Today), gestures, dev hooks
 ├── CaptureActivity.kt         Capture pop-up (text, mic, Save, Ask Claude)
-├── LauncherViewModel.kt       state, reload-on-change, AI run
-├── settings/                  SakinSettings (typed prefs + StateFlow), page list, model download (WorkManager worker,
-│                              state reducer, SHA-256 helper)
 ├── QuickCategorizeActivity.kt pop-up to file a new transaction
-├── ambient/
-│   ├── Ambient.kt             Open-Meteo fetch + cache, sky/sun model
-│   └── LivingBackground.kt    star sky, solar system, "Topia" / "Asia"
-├── apps/                      installed apps, usage ranking
-├── search/                    Search panel logic: SearchEngine + providers (apps, contacts, inbox, settings, maps,
-│                              web), Calculator, Conversions, Matching, SettingsTable, Recents
-├── items/
-│   ├── Item.kt                Item, Note / Task
-│   ├── ItemStore.kt           SQLite, Undo, 30-day Done and 7-day Recording cleanup
-│   ├── ItemsViewModel.kt      Items state for the pages
-│   ├── ItemMaintenance.kt     daily cleanup, re-arm reminders after reboot
-│   ├── TimeParser.kt          English + Egyptian Arabic time phrases (rules, JVM-tested)
-│   └── Reminders.kt           exact alarms, Done / Snooze 1h notification
-├── voice/
-│   ├── Recorder.kt            16 kHz mono WAV, 60 s cap
-│   ├── VoiceCapture.kt        state: permission, record, process, preview
-│   ├── VoiceToItems.kt        Gemma audio → Items
-│   ├── VoiceJson.kt           reads the model's JSON
-│   ├── RecordingPlayer.kt     replay in the Inbox
-│   └── VoiceDebug.kt          bench_voice hook
-├── capture/
-│   └── CaptureTileService.kt  "Capture" Quick Settings tile
-├── calendar/
-│   └── NextMeeting.kt         next event, join links
-├── quickactions/
-│   └── QuickActions.kt        the actions and how they run
-├── feed/
-│   └── FeedRepository.kt      AI news + Medium RSS, HN, parsing, cache
-├── expenses/
-│   ├── SmsParser.kt           bank SMS → transactions (Arabic + English)
-│   ├── ExpenseRepository.kt   load, dedupe, internal transfers, FX
-│   ├── ExpenseStore.kt        SQLite: your choices, manual entries
-│   ├── Categorizer.kt         rules + AI cache
-│   ├── GemmaEngine.kt         LiteRT-LM, GPU → CPU
-│   └── TxnNotifier.kt         new-transaction notification
+├── LauncherViewModel.kt       Home / Expenses state, reload-on-change, AI run
+├── ambient/                   sky: Ambient.kt (weather fetch + cache, sun model), LivingBackground.kt (star sky, solar
+│                              system, words), AuroraAndGradient.kt, Constellations.kt, SkyPicker.kt (style tiles),
+│                              SkyPrefs.kt (style / words settings)
+├── apps/                      AppRepository (installed apps), UsageRanker ("For now")
+├── calendar/NextMeeting.kt    next event, join links
+├── capture/CaptureTileService.kt  "Capture" Quick Settings tile
+├── expenses/                  SmsParser, ExpenseRepository, ExpenseStore (SQLite), Categorizer, GemmaEngine, TxnNotifier
+├── feed/FeedRepository.kt     AI news + Medium RSS, Hacker News, parsing, cache
+├── items/                     Item, ItemStore (SQLite, Undo, cleanup), ItemsViewModel, ItemMaintenance, TimeParser, Reminders
+├── quickactions/QuickActions.kt   the actions and how they run
+├── search/                    Search logic: SearchEngine + providers, Calculator, Conversions, Matching, SettingsTable,
+│                              Recents, SwipeGesture / DirectionLock
+├── settings/                  SakinSettings (typed prefs + StateFlow), Pages, SettingsSection, ModelDownload (spec, state
+│                              reducer, SHA-256), ModelInstaller (WorkManager worker)
+├── ui/                        Home, Claude card, drawer, Inbox, Expenses, AI Today, Search panel (SpotlightPanel),
+│                              voice preview, editors, Theme (light and dark palettes)
 ├── ui/settings/               Settings screen, Gemma model card, Home long-press menu, Animation section
-└── ui/                        Home, Claude card, drawer, Inbox, voice preview, Next meeting line,
-                               Quick actions row, Search panel, Expenses, AI Today, editor, Theme (light and dark palettes)
+└── voice/                     Recorder, VoiceCapture, VoiceToItems, VoiceJson, RecordingPlayer, VoiceDebug
+app/src/test/                  JVM unit tests for the pure logic
+docs/productivity-plan.md      design notes for Capture, Inbox, reminders and Quick actions
 tools/measure.sh               startup / jank / memory measurement
+GLOSSARY.md                    the project's vocabulary
 ```
+
+## License
+
+MIT, copyright (c) 2026 TopiaAmr. See [`LICENSE`](LICENSE).

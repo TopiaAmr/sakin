@@ -20,8 +20,18 @@ class SkyPrefsParsingTest {
     }
 
     @Test fun defaultWords() {
-        assertEquals(listOf("Topia", "Asia"), SkyWords.parse(null))
-        assertEquals(listOf("Topia", "Asia"), SkyWords.parse("Topia|Asia"))
+        assertEquals(listOf("Sakin"), SkyWords.parse(null))
+        assertEquals(listOf("Sakin"), SkyWords.parse("Sakin"))
+    }
+
+    @Test fun defaultIsOneValidWord() {
+        // The sky cycles through the words; a single word just rewrites itself, so one is a valid default.
+        assertEquals(1, SkyWords.DEFAULT.size)
+        assertEquals(SkyWords.DEFAULT, SkyWords.parse(SkyWords.DEFAULT_RAW))
+        assertEquals(SkyWords.DEFAULT_RAW, SkyWords.encode(SkyWords.DEFAULT))
+        for (w in SkyWords.DEFAULT) assertTrue(w.isNotEmpty() && w == SkyWords.sanitizeWord(w))
+        assertEquals(listOf("Hello"), SkyWords.parse("Hello"))
+        assertEquals(listOf("Hello"), SkyWords.parse("Hello||"))
     }
 
     @Test fun wordsAreTrimmedAndEmptiesDropped() {
@@ -44,7 +54,7 @@ class SkyPrefsParsingTest {
     }
 
     @Test fun arabicWordsSurvive() {
-        assertEquals(listOf("ساكن", "Asia"), SkyWords.parse("ساكن|Asia"))
+        assertEquals(listOf("ساكن", "World"), SkyWords.parse("ساكن|World"))
     }
 
     @Test fun emptyOrBlankFallsBackToDefault() {
@@ -57,7 +67,7 @@ class SkyPrefsParsingTest {
     }
 
     @Test fun encodeRoundTrips() {
-        assertEquals("Topia|Asia", SkyWords.encode(SkyWords.DEFAULT))
+        assertEquals("Sakin", SkyWords.encode(SkyWords.DEFAULT))
         assertEquals("a|b|c", SkyWords.encode(listOf(" a ", "", "b", "c", "d")))
         assertEquals(SkyWords.DEFAULT_RAW, SkyWords.encode(emptyList()))
         assertEquals(listOf("x", "y"), SkyWords.parse(SkyWords.encode(listOf("x", "y"))))

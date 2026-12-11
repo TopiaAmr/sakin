@@ -6,7 +6,7 @@ import org.junit.Test
 
 class WordsInputTest {
     @Test fun splitsOnSpacesCommasAndBarsThenSanitizes() {
-        assertEquals("Topia|Asia", wordsFromInput("Topia Asia"))
+        assertEquals("Hello|World", wordsFromInput("Hello World"))
         assertEquals("a|b|c", wordsFromInput("a, b | c d"))
         assertEquals("abcdefghij", wordsFromInput("abcdefghijklmnop"))
         assertEquals("سكون|هدوء", wordsFromInput("سكون، هدوء"))

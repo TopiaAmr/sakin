@@ -31,10 +31,10 @@ class ReviewFixesTest {
     }
 
     @Test fun cursiveOnlyForLatinNames() {
-        assertTrue(isLatinScript("Topia"))
-        assertTrue(isLatinScript("Asia 2"))
-        assertFalse(isLatinScript("أمر"))
-        assertFalse(isLatinScript("Amr أمر"))
+        assertTrue(isLatinScript("Hello"))
+        assertTrue(isLatinScript("World 2"))
+        assertFalse(isLatinScript("مرحبا"))
+        assertFalse(isLatinScript("Hello مرحبا"))
     }
 
     @Test fun previewTileStaysInsideTheFinishedPicture() {

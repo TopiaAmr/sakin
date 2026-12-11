@@ -28,10 +28,10 @@ enum class SkyStyle(val label: String) {
     }
 }
 
-/** The words the sky writes (`sky_words`: `Topia|Asia`). Pure, so it can be unit tested. */
+/** The words the sky writes (`sky_words`, default `Sakin`). Pure, so it can be unit tested. */
 object SkyWords {
-    const val DEFAULT_RAW = "Topia|Asia"
-    val DEFAULT = listOf("Topia", "Asia")
+    const val DEFAULT_RAW = "Sakin"
+    val DEFAULT = listOf("Sakin")
     const val MAX_WORDS = 3
     const val MAX_LENGTH = 10
     const val SEPARATOR = '|'

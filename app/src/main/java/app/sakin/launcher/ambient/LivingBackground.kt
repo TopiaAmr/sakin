@@ -207,7 +207,7 @@ private val wordCache = object : LinkedHashMap<String, Word>(16, 0.75f, true) {
 /** Sampling renders a 1400x560 bitmap; remember the last few words so previews and the home share the work. */
 private fun cachedWord(text: String): Word = synchronized(wordCache) { wordCache.getOrPut(text) { sampleWord(text) } }
 
-/** True when every letter is Latin: the cursive face can draw those ("Topia", "Asia"); anything else uses the sans face. */
+/** True when every letter is Latin: the cursive face can draw those ("Hello", "World"); anything else uses the sans face. */
 internal fun isLatinScript(text: String) = text.all { !it.isLetter() || Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN }
 
 private fun isRtl(text: String) = text.any {
