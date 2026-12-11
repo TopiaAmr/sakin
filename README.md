@@ -17,6 +17,10 @@
 
 ## Install on your phone
 
+**Quickest way:** download the APK from the [latest release](https://github.com/TopiaAmr/sakin/releases/latest), open it on your phone (Android 12+), allow "Install unknown apps" when asked, then press Home and pick **Sakin**. That build is signed with a development key, so uninstall it before installing one you built yourself.
+
+To build it yourself (and change anything you like), follow the steps below.
+
 You build Sakin yourself and install it over USB. No Android experience beyond the steps below is needed.
 
 **You need**
