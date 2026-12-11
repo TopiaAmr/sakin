@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import app.sakin.launcher.settings.ThemeMode
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -258,6 +259,17 @@ private val lightScheme = lightColorScheme(
 fun rememberAppDark(): Boolean {
     val settings = SakinSettings.get(LocalContext.current)
     val theme by remember(settings) { settings.state.map { it.theme }.distinctUntilChanged() }.collectAsState(settings.value.theme)
+    // Pop-up windows (menus, dialogs) and the system bars take their colours from the app's night mode, not from our palette.
+    val context = LocalContext.current
+    SideEffect {
+        context.getSystemService(android.app.UiModeManager::class.java)?.setApplicationNightMode(
+            when (theme) {
+                ThemeMode.SYSTEM -> android.app.UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> android.app.UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> android.app.UiModeManager.MODE_NIGHT_YES
+            }
+        )
+    }
     return theme.resolve(isSystemInDarkTheme())
 }
 

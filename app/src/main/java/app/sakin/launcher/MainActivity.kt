@@ -203,8 +203,15 @@ private fun LauncherRoot(vm: LauncherViewModel) {
     val pageExpenses = pages.indexOf(Page.EXPENSES) // -1 when off
     val pagesNow by rememberUpdatedState(pages)
     val pager = rememberPagerState(initialPage = pageHome) { pages.size }
-    // A page was switched on or off (Settings is open over Home): stay on Home, whose index just moved.
-    LaunchedEffect(pages) { pager.scrollToPage(pages.indexOf(Page.HOME)) }
+    // A page was switched on or off (Settings is open over Home): stay on the same page, whose index may have moved.
+    // Only when the list really changed: after process death the pager restores its own page and must be left alone.
+    var lastPages by remember { mutableStateOf(pages) }
+    LaunchedEffect(pages) {
+        if (pages != lastPages) {
+            pager.scrollToPage(Pages.retarget(lastPages, pages, pager.currentPage))
+            lastPages = pages
+        }
+    }
     // Settings: open over everything; [settingsSection] is where it scrolls to.
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
@@ -293,7 +300,8 @@ private fun LauncherRoot(vm: LauncherViewModel) {
             val longPress = viewConfiguration.longPressTimeoutMillis
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (pager.currentPage != pageHome || pager.isScrollInProgress) return@awaitEachGesture
+                // Read through the current list: this block outlives recompositions, and Home's index moves when a page is switched off.
+                if (!Pages.isHome(pagesNow, pager.currentPage) || pager.isScrollInProgress) return@awaitEachGesture
                 val velocity = VelocityTracker()
                 velocity.addPosition(down.uptimeMillis, down.position)
                 var lock = DirectionLock.Lock.UNDECIDED

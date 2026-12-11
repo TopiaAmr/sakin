@@ -33,7 +33,7 @@ class ModelDownloadTest {
     }
 
     @Test fun waitingAndErrors() {
-        val d = run(ModelState.NotInstalled, ModelEvent.Start(0), ModelEvent.Waiting)
+        val d = run(ModelState.NotInstalled, ModelEvent.Start(0), ModelEvent.Waiting())
         assertEquals(ModelState.Downloading(0, total, waiting = true), d)
         assertEquals(ModelState.Downloading(5, total), run(d, ModelEvent.Progress(5))) // progress clears "waiting"
         assertEquals(ModelState.Failed("x"), run(d, ModelEvent.Error("x")))

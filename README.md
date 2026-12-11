@@ -381,7 +381,7 @@ Everything is stored in the `settings` preferences and read through `SakinSettin
 
 - **How it downloads.** A WorkManager worker running as a `dataSync` foreground service (not `DownloadManager`, which has no public pause or resume). It survives leaving Settings, the screen turning off and a process restart, waits for a network, and resumes with an HTTP `Range` request from `gemma-4-E2B-it.litertlm.part` in the app's external files folder.
 - **Checks.** At least ~2.7 GB free before it starts; the SHA-256 is verified after the last byte and a mismatch deletes the file; only then is `.part` renamed to `.litertlm`, so the engine never sees a half file. The engine lists the folder each time, so it picks the model up with no restart.
-- **Source.** `huggingface.co/litert-community/gemma-4-E2B-it-litert-lm` (https only, redirects to its CDN followed). Nothing personal is sent.
+- **Source.** `huggingface.co/litert-community/gemma-4-E2B-it-litert-lm` pinned to one commit (`resolve/<sha>/`), https only, redirects to its CDN followed, `If-Range` with the ETag on resume. Nothing personal is sent. If the network turns into mobile data mid-download, one notification says so; it is never blocked. The model is excluded from backup. Ten attempts in a row with no progress end the download; the card says "Retrying…" while online.
 
 ## On-device AI (Gemma)
 

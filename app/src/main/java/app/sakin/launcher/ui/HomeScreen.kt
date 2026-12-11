@@ -137,11 +137,13 @@ fun HomeScreen(
     val prefs = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
     val appsVisible = s.homeAppsVisible
     // The one-time hint: pending until it has been shown once (or the user toggles), then never again.
-    var hintPending by remember { mutableStateOf(!appsVisible && !prefs.getBoolean(PREF_HINT_SHOWN, false)) }
+    // "Show hints again" in Settings bumps the epoch: the flag is read afresh, so it takes effect without a restart.
+    val hintsEpoch by settings.hintsEpoch.collectAsState()
+    var hintPending by remember(hintsEpoch) { mutableStateOf(!appsVisible && !prefs.getBoolean(PREF_HINT_SHOWN, false)) }
     // Counts the 4 s only while Home is the visible page AND the activity is resumed; leaving earlier cancels the
     // wait and the hint (not yet marked as shown) comes back next time.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(homeVisible) {
+    LaunchedEffect(homeVisible, hintPending) {
         if (homeVisible && hintPending) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 delay(4_000L)

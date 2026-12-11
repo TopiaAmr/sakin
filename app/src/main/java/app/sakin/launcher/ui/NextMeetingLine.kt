@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.provider.Settings
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.content.ContentUris
 import android.content.Intent
@@ -75,7 +76,8 @@ fun NextMeetingLine(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE) }
     var granted by remember { mutableStateOf(NextMeetingSource.hasPermission(context)) }
-    var dismissed by remember { mutableStateOf(prefs.getBoolean(KEY_PROMPT_DISMISSED, false)) }
+    val hintsEpoch by app.sakin.launcher.settings.SakinSettings.get(context).hintsEpoch.collectAsState()
+    var dismissed by remember(hintsEpoch) { mutableStateOf(prefs.getBoolean(KEY_PROMPT_DISMISSED, false)) }
     var meeting by remember { mutableStateOf<Meeting?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 

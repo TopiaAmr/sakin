@@ -4,6 +4,7 @@ import android.os.Build
 import android.provider.Settings
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import app.sakin.launcher.settings.ThemeMode
 import app.sakin.launcher.ui.LocalSakinBase
 
 /** The full-screen Settings page. [section] is where to scroll to when it opens; [onClose] is the back arrow. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(section: SettingsSection?, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -76,8 +78,12 @@ fun SettingsScreen(section: SettingsSection?, onClose: () -> Unit) {
             LazyColumn(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp), listState,
             ) {
-                item(key = "title") {
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                stickyHeader(key = "title") {
+                    // Pinned: the back arrow stays under the thumb however far the list has scrolled.
+                    Row(
+                        Modifier.fillMaxWidth().background(p.background).padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Back", onClick = onClose),
                             contentAlignment = Alignment.Center,
@@ -172,7 +178,7 @@ private fun SectionBody(sec: SettingsSection, s: app.sakin.launcher.settings.Set
         }
         SettingsSection.EXPENSES -> SettingsCard {
             SwitchRow("Expenses page", s.expensesPage, { store.putBoolean(SettingsKeys.PAGE_EXPENSES, it) },
-                "Off removes the page and stops reading your SMS.")
+                "Off removes the page and stops reading your SMS, including the notifications below.")
             CardDivider()
             SwitchRow("Transaction notifications", s.transactionNotifications, { store.putBoolean(SettingsKeys.TXN_NOTIFICATIONS, it) },
                 "A notification to file each new bank SMS.")
@@ -221,7 +227,7 @@ private fun SectionBody(sec: SettingsSection, s: app.sakin.launcher.settings.Set
                 }
             }
             Text(
-                "Nothing leaves the phone except: weather (Open-Meteo), AI Today feeds, the model download (Hugging Face).",
+                "Nothing leaves the phone except: weather (Open-Meteo), the USD rate (open.er-api.com), AI Today feeds, the model download (Hugging Face).",
                 style = SettingsText.sub(p), modifier = Modifier.padding(start = 4.dp, top = 10.dp),
             )
         }

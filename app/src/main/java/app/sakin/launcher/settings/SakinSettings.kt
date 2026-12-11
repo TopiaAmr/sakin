@@ -112,6 +112,10 @@ class SakinSettings private constructor(private val prefs: SharedPreferences) {
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> reload() }
     init { prefs.registerOnSharedPreferenceChangeListener(listener) }
 
+    private val _hintsEpoch = MutableStateFlow(0)
+    /** Goes up each time [resetHints] runs, so screens that cached a hint flag read it again at once. */
+    val hintsEpoch: StateFlow<Int> = _hintsEpoch.asStateFlow()
+
     private fun reload() { _state.value = SettingsValues.from(prefs.all) }
 
     fun putBoolean(key: String, v: Boolean) { prefs.edit().putBoolean(key, v).apply(); reload() }
@@ -132,6 +136,7 @@ class SakinSettings private constructor(private val prefs: SharedPreferences) {
         val e = prefs.edit()
         SettingsKeys.HINT_FLAGS.forEach { e.remove(it) }
         e.apply()
+        _hintsEpoch.value++
         reload()
     }
 

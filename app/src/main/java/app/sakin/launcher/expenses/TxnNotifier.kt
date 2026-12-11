@@ -19,7 +19,8 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (parts.isEmpty()) return
-        if (!SakinSettings.get(context).value.transactionNotifications) return
+        // Expenses off means no reading of SMS at all, notifications or not.
+        SakinSettings.get(context).value.let { if (!it.expensesPage || !it.transactionNotifications) return }
         val sender = parts.first().displayOriginatingAddress ?: return
         val body = parts.joinToString("") { it.displayMessageBody.orEmpty() }
         val sms = Sms(0, sender, body, System.currentTimeMillis())

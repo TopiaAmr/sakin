@@ -2,4 +2,6 @@
 <!-- Auto Backup on Android 11 and older (12+ uses data_extraction_rules.xml). -->
 <full-backup-content>
     <exclude domain="sharedpref" path="search_recents.xml" />
+    <!-- The Gemma model (2.6 GB, downloaded or pushed) lives in the app's external files folder: never back it up. -->
+    <exclude domain="external" path="." />
 </full-backup-content>

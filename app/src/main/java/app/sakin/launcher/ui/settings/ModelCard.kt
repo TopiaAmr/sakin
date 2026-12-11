@@ -58,6 +58,17 @@ fun ModelCard() {
     LaunchedEffect(Unit) { model.refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { model.refresh() } }
 
+    // Android 13+: the download's notification needs permission. Ask once, then go on whatever the answer.
+    val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { scope.launch { model.start() } }
+    fun begin() {
+        val needs = android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.POST_NOTIFICATIONS
+        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (needs) notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS) else scope.launch { model.start() }
+    }
+
     fun askToStart() { metered = model.onMeteredNetwork(); confirm = Confirm.DOWNLOAD }
 
     SettingsCard {
@@ -65,6 +76,7 @@ fun ModelCard() {
             Text("Gemma 4 E2B", style = SettingsText.title(p).copy(fontSize = 18.sp))
             Spacer(Modifier.height(4.dp))
             when (val s = state) {
+                ModelState.Checking -> Text("Looking for the model…", style = SettingsText.sub(p))
                 ModelState.NotInstalled -> {
                     Text(
                         "The on-device AI behind Voice capture and Expenses. It is ${Sizes.human(ModelSpec.SIZE)}; once it is here, " +
@@ -77,7 +89,7 @@ fun ModelCard() {
                 is ModelState.Downloading -> {
                     val pct = Sizes.percent(s.bytes, s.total)
                     Text(
-                        if (s.waiting) "Waiting for a network…  ·  $pct%" else "Downloading…  $pct%  ·  ${Sizes.mb(s.bytes)} of ${Sizes.mb(s.total)}",
+                        if (s.waiting) "Waiting for a network…  ·  $pct%" else if (s.retrying) "Retrying…  ·  $pct%" else "Downloading…  $pct%  ·  ${Sizes.mb(s.bytes)} of ${Sizes.mb(s.total)}",
                         style = SettingsText.sub(p),
                     )
                     Progress(s.bytes, s.total, "Download progress $pct percent")
@@ -114,7 +126,10 @@ fun ModelCard() {
                 is ModelState.Failed -> {
                     Text(s.message, style = SettingsText.sub(p).copy(color = p.destructive))
                     Spacer(Modifier.height(14.dp))
-                    PrimaryButton("Try again", Modifier.fillMaxWidth()) { askToStart() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrimaryButton("Try again", Modifier.weight(1f)) { askToStart() }
+                        SecondaryButton("Dismiss", Modifier.weight(1f)) { scope.launch { model.dismissError() } }
+                    }
                 }
             }
         }
@@ -130,7 +145,7 @@ fun ModelCard() {
                 "${Sizes.human(ModelSpec.requiredFreeBytes(0))} of free space. It keeps going in the background and shows a " +
                 "notification; you can pause it at any time.",
             confirmLabel = if (metered) "Use mobile data" else "Download",
-            onConfirm = { confirm = Confirm.NONE; model.start() },
+            onConfirm = { confirm = Confirm.NONE; begin() },
             onDismiss = { confirm = Confirm.NONE },
         )
         Confirm.CANCEL -> SettingsDialog(

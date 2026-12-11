@@ -3,8 +3,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="search_recents.xml" />
+        <!-- The Gemma model (2.6 GB) lives in the external files folder: never back it up or transfer it. -->
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="search_recents.xml" />
+        <!-- The Gemma model (2.6 GB) lives in the external files folder: never back it up or transfer it. -->
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

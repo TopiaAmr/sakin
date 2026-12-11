@@ -27,6 +27,11 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -77,6 +82,16 @@ private fun previewStart(style: SkyStyle): Pair<Float, Float>? = when (style) { 
     else -> null
 }
 
+/** A tile stays inside the finished picture: its clock loops over [PREVIEW_LOOP] seconds of the hold instead of the whole cycle. */
+private const val PREVIEW_LOOP = 3f
+
+internal fun previewTime(style: SkyStyle, t: Float): Float {
+    val (cycle, start) = previewStart(style) ?: return t
+    val base = floor(t / cycle) * cycle
+    val u = t - base
+    return base + start + ((u - start) % PREVIEW_LOOP + PREVIEW_LOOP) % PREVIEW_LOOP
+}
+
 /**
  * "Written in the stars" and its siblings.
  *
@@ -105,10 +120,16 @@ internal fun SkyScene(
     LaunchedEffect(Unit) { while (true) { minuteNow.intValue = currentMinute(); delay(20_000) } }
     val ambient = AmbientPreview.ambient.value ?: ambientIn
     val minute = AmbientPreview.minute.value ?: minuteNow.intValue
-    val seeds = remember { Seeds(Random(1979)) }
-    val wordSet = remember(words, style == SkyStyle.STARS_WORDS) {
-        if (style == SkyStyle.STARS_WORDS) WordSet(words.map { cachedWord(it) }) else null
+    // Sampling a word renders a bitmap: off the main thread. The previous word stays until the new one is ready.
+    val wordsKey = if (style == SkyStyle.STARS_WORDS) words else null
+    val wordSet by produceState<WordSet?>(null, wordsKey) {
+        value = if (wordsKey == null) null else withContext(Dispatchers.Default) { WordSet(wordsKey.map { cachedWord(it) }) }
     }
+    val defaultHomes by produceState<Int?>(null) {
+        value = withContext(Dispatchers.Default) { SkyWords.DEFAULT.maxOf { cachedWord(it).size } }
+    }
+    val homeCount = max(defaultHomes ?: HOME_FALLBACK, wordSet?.stars0 ?: 0)
+    val seeds = remember(homeCount) { Seeds(Random(1979), homeCount) }
     val scene = rememberUpdatedState(Scene(minute, ambient))
 
     val raining = ambient.sky == Sky.DRIZZLE || ambient.sky == Sky.RAIN || ambient.sky == Sky.STORM
@@ -142,7 +163,8 @@ internal fun SkyScene(
                 }
                 onDrawBehind {
                     drawImage(staticLayer, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
-                    drawLive(style, if (style == SkyStyle.OFF) STILL_T else t.value, frame, seeds, wordSet, glow, cloud, moonClip, rig)
+                    val time = if (style == SkyStyle.OFF) STILL_T else if (preview) previewTime(style, t.value) else t.value
+                    drawLive(style, time, frame, seeds, wordSet, glow, cloud, moonClip, rig)
                 }
             }
     )
@@ -185,6 +207,9 @@ private val wordCache = object : LinkedHashMap<String, Word>(16, 0.75f, true) {
 /** Sampling renders a 1400x560 bitmap; remember the last few words so previews and the home share the work. */
 private fun cachedWord(text: String): Word = synchronized(wordCache) { wordCache.getOrPut(text) { sampleWord(text) } }
 
+/** True when every letter is Latin: the cursive face can draw those ("Topia", "Asia"); anything else uses the sans face. */
+internal fun isLatinScript(text: String) = text.all { !it.isLetter() || Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN }
+
 private fun isRtl(text: String) = text.any {
     val d = Character.getDirectionality(it)
     d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
@@ -197,8 +222,7 @@ private fun isRtl(text: String) = text.any {
 private fun sampleWord(text: String, want: Int = 330): Word {
     val cursive = Typeface.create("cursive", Typeface.BOLD)
     val sans = Typeface.create("sans-serif", Typeface.BOLD)
-    val probe = Paint().apply { typeface = cursive }
-    val first = if (!isRtl(text) && probe.hasGlyph(text)) cursive else sans
+    val first = if (isLatinScript(text)) cursive else sans
     val w = sampleWord(text, first, want)
     return if (w.size == 0 && first !== sans) sampleWord(text, sans, want) else w
 }
@@ -245,12 +269,16 @@ private class WordSet(val words: List<Word>) {
 
 // ---- seeds -----------------------------------------------------------------------------------
 
-/** The most stars a word can use (sampleWord's `want`); every word-star has a home. */
-private const val HOME_COUNT = 330
+/** Before the default words have been sampled: the most stars a word can use (sampleWord's `want`). */
+private const val HOME_FALLBACK = 330
 
-private class Seeds(r: Random) {
+/**
+ * [homeCount] homes are drawn first, then the rest, exactly as before the styles were added: the default scene
+ * (home count = the default words' star count) keeps its old stars, twinkles, clouds, rain and dust.
+ */
+private class Seeds(r: Random, val homeCount: Int) {
     /** Per word-star: home x, home y, drift phase, twinkle speed. */
-    val homes = List(HOME_COUNT) { floatArrayOf(r.nextFloat(), 0.04f + r.nextFloat() * 0.6f, r.nextFloat() * TAU, 0.8f + r.nextFloat() * 1.6f) }
+    val homes = List(homeCount) { floatArrayOf(r.nextFloat(), 0.04f + r.nextFloat() * 0.6f, r.nextFloat() * TAU, 0.8f + r.nextFloat() * 1.6f) }
     val stars = List(220) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.4f + r.nextFloat() * 0.6f, 0.6f + r.nextFloat() * 1.5f) }
     val twinkle = List(30) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.7f + r.nextFloat() * 1.6f, r.nextFloat() * TAU) }
     val clouds = List(8) { floatArrayOf(r.nextFloat(), 0.06f + r.nextFloat() * 0.5f, 0.75f + r.nextFloat() * 0.7f, r.nextFloat()) }
@@ -462,16 +490,21 @@ private fun DrawScope.drawSun(f: Frame, glow: ImageBitmap) {
     drawCircle(Color(0xFFFFE3B8).copy(alpha = 0.85f * a), 4.5f * d, f.orb)
 }
 
+private val moonDisc = Path()
+private val moonShadow = Path()
+
 private fun DrawScope.drawMoon(f: Frame, clip: Path, glow: ImageBitmap) {
     val alpha = f.night * (1f - f.overcast * 1.6f).coerceIn(0f, 1f)
     val p = moonPhase(); val lit = (1 - cos(TAU * p)) / 2f
     if (alpha * lit < 0.04f) return // new moon, or hidden by cloud
     val c = f.orb; val r = 10f * f.density
     sprite(glow, c, r * 5, ink, 0.14f * alpha * (0.3f + lit))
-    drawCircle(Color(0xFFEDE6D8).copy(alpha = 0.92f * alpha), r, c)
-    clip.reset(); clip.addOval(Rect(c, r))
-    // The shadow must be exactly the sky behind the moon, or it shows as a grey disc.
-    clipPath(clip) { drawCircle(f.skyColorAt(c.y), r * 1.04f, Offset(c.x + 2 * r * lit * (if (p < 0.5f) -1 else 1), c.y)) }
+    // The lit part is the disc minus the shadow's disc, filled with the moon colour. (A shadow painted in the sky colour
+    // left a dark dot wherever the sky behind was not exactly that colour, as on the small preview tiles.)
+    moonDisc.reset(); moonDisc.addOval(Rect(c, r))
+    moonShadow.reset(); moonShadow.addOval(Rect(Offset(c.x + 2 * r * lit * (if (p < 0.5f) -1 else 1), c.y), r * 1.04f))
+    clip.op(moonDisc, moonShadow, PathOperation.Difference)
+    drawPath(clip, Color(0xFFEDE6D8).copy(alpha = 0.92f * alpha))
 }
 
 // ---- the name ------------------------------------------------------------------------------

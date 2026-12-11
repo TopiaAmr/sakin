@@ -5,13 +5,21 @@ import java.security.MessageDigest
 
 /** The one model Sakin offers to download, and what it must look like when it has arrived. */
 object ModelSpec {
-    const val URL = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
+    /** Pinned to one commit of the repo, so the bytes (and the SHA-256 below) can't change under a half-finished download. */
+    const val COMMIT = "0cf3bf1bda4b23e529296ca85ea8ba97807e027c"
+    const val URL = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/$COMMIT/gemma-4-E2B-it.litertlm"
     const val FILE_NAME = "gemma-4-E2B-it.litertlm"
     /** Not `.litertlm`, so the engine never mistakes a half-downloaded file for a model. */
     const val PART_NAME = "$FILE_NAME.part"
     const val SIZE = 2_588_147_712L
     const val SHA256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
     const val TITLE = "Gemma 4 E2B"
+
+    /** A resume throws away this much of the end of the `.part` file: a guard against a tail that never reached the disk. */
+    const val RESUME_TRIM = 4L * 1024 * 1024
+
+    /** Attempts in a row that made no progress before the download gives up. */
+    const val MAX_STALLS = 10
 
     /** Room to keep free on top of the bytes still to come (the rename needs none, but the phone needs air). */
     const val FREE_MARGIN = 100L * 1024 * 1024
@@ -23,13 +31,16 @@ object ModelSpec {
 /** Where the model is. The Settings card renders each one. */
 sealed interface ModelState {
     data object NotInstalled : ModelState
-    /** [waiting] = no network right now (or a retry is scheduled); the bytes so far are kept. */
-    data class Downloading(val bytes: Long, val total: Long, val waiting: Boolean = false) : ModelState
+    /** The disk has not been read yet (the first moments after the app starts). */
+    data object Checking : ModelState
+    /** [waiting] = no network right now; [retrying] = online but the last attempt failed and another is scheduled. Bytes are kept. */
+    data class Downloading(val bytes: Long, val total: Long, val waiting: Boolean = false, val retrying: Boolean = false) : ModelState
     data class Paused(val bytes: Long, val total: Long) : ModelState
     /** All bytes are here; the checksum is being checked. */
     data object Verifying : ModelState
     data class Installed(val name: String, val size: Long) : ModelState
-    data class Failed(val message: String) : ModelState
+    /** [needBytes] > 0: failed for lack of space; the message stays until space has grown to that much, or it is dismissed. */
+    data class Failed(val message: String, val needBytes: Long = 0) : ModelState
 }
 
 /** What happens to the model: pressed by the owner, or reported by the download worker or the disk scan. */
@@ -40,13 +51,13 @@ sealed interface ModelEvent {
     data class WorkerRunning(val bytes: Long) : ModelEvent
     data class Progress(val bytes: Long) : ModelEvent
     /** No network, or a retry is scheduled. */
-    data object Waiting : ModelEvent
+    data class Waiting(val online: Boolean = false) : ModelEvent
     data object Pause : ModelEvent
     data object Cancel : ModelEvent
     /** Every byte has arrived. */
     data object Downloaded : ModelEvent
     data class Verified(val name: String, val size: Long) : ModelEvent
-    data class Error(val message: String) : ModelEvent
+    data class Error(val message: String, val needBytes: Long = 0) : ModelEvent
     data object Deleted : ModelEvent
 }
 
@@ -70,12 +81,12 @@ object ModelReducer {
         is ModelEvent.Start -> if (s is ModelState.Installed || s is ModelState.Verifying) s else ModelState.Downloading(e.bytes, total)
         is ModelEvent.WorkerRunning -> if (s is ModelState.Installed) s else ModelState.Downloading(e.bytes, total)
         is ModelEvent.Progress -> if (s is ModelState.Downloading) ModelState.Downloading(e.bytes, total) else s
-        ModelEvent.Waiting -> if (s is ModelState.Downloading) s.copy(waiting = true) else s
+        is ModelEvent.Waiting -> if (s is ModelState.Downloading) s.copy(waiting = !e.online, retrying = e.online) else s
         ModelEvent.Pause -> if (s is ModelState.Downloading) ModelState.Paused(s.bytes, s.total) else s
         ModelEvent.Cancel -> if (s is ModelState.Installed) s else ModelState.NotInstalled
         ModelEvent.Downloaded -> if (s is ModelState.Downloading) ModelState.Verifying else s
         is ModelEvent.Verified -> if (s is ModelState.Downloading || s is ModelState.Verifying) ModelState.Installed(e.name, e.size) else s
-        is ModelEvent.Error -> if (s is ModelState.Installed || s is ModelState.NotInstalled) s else ModelState.Failed(e.message)
+        is ModelEvent.Error -> if (s is ModelState.Installed || s is ModelState.NotInstalled) s else ModelState.Failed(e.message, e.needBytes)
         ModelEvent.Deleted -> ModelState.NotInstalled
     }
 }
